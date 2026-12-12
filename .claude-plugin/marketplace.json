@@ -8,7 +8,7 @@
       "name": "rex-agent",
       "source": "./",
       "description": "Run Claude Code subagents as their own sessions in Rex panes: watch them, answer their questions, one worktree per issue.",
-      "version": "0.1.0"
+      "version": "0.2.0"
     }
   ]
 }
