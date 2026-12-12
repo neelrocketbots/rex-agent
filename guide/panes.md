@@ -2,9 +2,10 @@
 
 A pane subagent is a full `claude` session in its own Rex pane. The person can watch
 it work, type to it, and see its permission prompts; an in-process subagent offers
-none of that. The price is tokens: on one benchmark run a pane used about the same
-new input (+9%) but re-read about 2.6 times the cached input, roughly 40% more input
-cost, and took about 30% more time. Lean mode (below) and `--report` reduce this.
+none of that. The price is tokens. On one benchmark run made before lean mode existed, a pane
+used about the same new input (+9%) but re-read about 2.6 times the cached input,
+roughly 40% more input cost, and took about 30% more time. Lean mode (below),
+`--report` and `wait --head` are there to reduce this.
 Panes pay off when an agent may need to ask something or be watched.
 
 Panes start lean by default: no skills or slash commands and no MCP servers
@@ -48,8 +49,12 @@ Say which you used and why, in one line. The person is paying for the difference
    with `wait` still running: pick a `--timeout` under that limit, or run the `wait`
    in the background and read its output when it ends. `--rearm` skips events that
    already happened, so use it only to ignore what is already in the log.
+   A long report costs your own context: when the agent's report is more than a
+   short status, wait with `--head 12`, which prints the first 12 lines and the path
+   of the rest, and read the file only if you need it.
 5. **Act on the exit code** (below) and relay the report.
-6. **Close**: `rex-agent close <name>`, unless the person is talking to that pane or
+6. **Close**: `rex-agent close <name>`, from the folder you spawned from (it exits 1
+   and says so when this project has no such task), unless the person is talking to that pane or
    asked to keep it. `close` also deletes the task's folder (brief, report, events), so
    read or relay the report first; use `close <name> --keep` when the report is still needed.
 

@@ -48,3 +48,10 @@ check "summary: clean hint when a pane is gone" grep -qxF 'Run rex-agent clean t
 check "summary: hint before the switch line" test "$(printf '%s\n' "$out" | tail -3 | head -1)" = 'Run rex-agent clean to remove finished tasks.'
 check_exit "summary rejects arguments" 64 "$CLI" summary x
 unset REX_AGENT_DIR
+
+# colour: only for a terminal, or when forced
+esc="$(printf '\033')"
+mk col-1 block:stub-1 prompt
+check "summary: no colour codes when piped" bash -c '! grep -q "$2" <<<"$1"' _ "$("$CLI" summary)" "$esc"
+check "summary: REX_AGENT_COLOR=always colours the state" grep -q "$esc\[" <<<"$(REX_AGENT_COLOR=always "$CLI" summary)"
+check "summary: columns keep their width with colour" grep -qE '^Task +State +Pane$' <<<"$(REX_AGENT_COLOR=always "$CLI" summary)"
