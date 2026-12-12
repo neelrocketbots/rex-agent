@@ -262,3 +262,18 @@ judgement are the least predictable part, so there are none.
   to tune; the guide is checked by a live rehearsal instead.
 - Open: whether a plugin command file named `rex-agent.md` is typed as `/rex-agent`
   or `/rex-agent:rex-agent`. Verify at install.
+
+## Revision 2026-12-12: task files live in the project
+
+Decided with the person: a global task folder mixes every project's and session's
+tasks under one set of names. Task files now default to the project.
+
+- `dir` defaults to the special value `project`. The effective task root is then
+  `<main checkout root>/.rex-agent` when the current folder is inside a git
+  repository (the main checkout, so every worktree of a project shares it), and
+  `~/.local/state/rex-agent/tasks` otherwise.
+- On first use in a repository the CLI adds `.rex-agent/` to that repository's
+  local exclude file (`<git common dir>/info/exclude`), once. It never edits a
+  tracked `.gitignore`.
+- `REX_AGENT_DIR`, or `dir` set to an absolute path, still puts everything in one
+  fixed place. `rex-agent root` prints the effective root for the current folder.
