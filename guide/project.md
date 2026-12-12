@@ -1,8 +1,3 @@
----
-name: project-run
-description: Run a project's issues as subagent-driven-development tasks, each implemented by a pane subagent in the issue's own git worktree, with independent issues in parallel and a draft PR per issue. Use this before dispatching the first implementer whenever you are executing a plan (superpowers subagent-driven-development, or any per-task implementer flow) from a project branch such as flight/<name> in a Rex terminal, or when the person says "project run", "one worktree per issue", "each issue in its own worktree", or asks to work through a Linear project's issues with agents.
----
-
 # Project runs: one worktree and one pane per issue
 
 Subagent-driven development assumes every implementer works in the same checkout,
@@ -11,10 +6,10 @@ project's issues and gets its own worktree and branch, so implementers cannot st
 on each other, independent issues can run side by side, and each issue ends as its
 own reviewable branch.
 
-This skill changes only *where* each implementer works and *when* it is dispatched.
+This applies to `/rex-agent run <plan>` and to any subagent-driven-development run from a project branch. It changes only *where* each implementer works and *when* it is dispatched.
 Everything else stays as the plan-execution skill says: the ledger, the briefs, the
-task review, the fix loop, the final review. Read that skill too, and use the
-`rex-agent` skill for the panes.
+task review, the fix loop, the final review. Read that skill too, and use
+`rex-agent guide` for the panes.
 
 ## Does it apply?
 
@@ -88,7 +83,7 @@ Then dispatch as the plan-execution skill says, with these differences:
 Run up to `parallel` implementers at the same time, one per worktree; reviewers do
 not count toward that number. This is the one place a project run departs from
 "never dispatch implementers in parallel", and it is safe only because each has its
-own worktree and branch. Chain the panes as the `rex-agent` skill describes, and
+own worktree and branch. Chain the panes as `rex-agent guide` describes, and
 keep one `wait` per pane running.
 
 Update the ledger each time a task changes state. With several in flight it is the

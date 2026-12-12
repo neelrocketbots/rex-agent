@@ -10,21 +10,29 @@ check_eq "plugin name" rex-agent "$(jq -r .name "$pj" 2>/dev/null)"
 check_eq "plugin version" 0.1.0 "$(jq -r .version "$pj" 2>/dev/null)"
 check_eq "marketplace first plugin source" ./ "$(jq -r '.plugins[0].source' "$mj" 2>/dev/null)"
 
-for c in setup mode; do
-  f="$REPO_ROOT/commands/$c.md"
-  check "commands/$c.md exists" test -f "$f"
-  check_eq "commands/$c.md starts with ---" "---" "$(head -n 1 "$f" 2>/dev/null)"
-  check_exit "commands/$c.md has no home path" 1 grep -q '/Users/' "$f"
+f="$REPO_ROOT/commands/rex-agent.md"
+check "commands/rex-agent.md exists" test -f "$f"
+check_eq "commands/rex-agent.md starts with ---" "---" "$(head -n 1 "$f" 2>/dev/null)"
+check "commands/rex-agent.md has a description" grep -q '^description:' "$f"
+check "commands/rex-agent.md allows only the CLI, AskUserQuestion and Read" grep -q '^allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/bin/rex-agent":\*), AskUserQuestion, Read$' "$f"
+check_exit "commands/rex-agent.md does not pre-approve Edit or bare Bash" 1 grep -Eq '^allowed-tools:.*(Edit|Bash,|Bash$)' "$f"
+for w in status setup run "guide project"; do
+  check "commands/rex-agent.md mentions $w" grep -qF "$w" "$f"
 done
+check_exit "commands/rex-agent.md has no home path" 1 grep -q '/Users/' "$f"
+for gone in commands/setup.md commands/mode.md skills evals; do
+  check "$gone is gone" test ! -e "$REPO_ROOT/$gone"
+done
+for g in panes project; do check "guide/$g.md exists" test -s "$REPO_ROOT/guide/$g.md"; done
 
 check_eq "versions agree: plugin.json, marketplace.json and the CLI" "$(jq -r .version "$pj")" "$(jq -r '.plugins[0].version' "$mj")"
 check_eq "versions agree: the CLI prints the plugin.json version" "$(jq -r .version "$pj")" "$("$CLI" version)"
 
-check_exit "setup.md does not pre-approve Edit or bare Bash" 1 grep -Eq '^allowed-tools:.*(Edit|Bash,|Bash$)' "$REPO_ROOT/commands/setup.md"
-check "setup.md allows only the CLI, AskUserQuestion and Read" grep -q '^allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/bin/rex-agent":\*), AskUserQuestion, Read$' "$REPO_ROOT/commands/setup.md"
-check "project-run gate names the mode" grep -q 'config get mode' "$REPO_ROOT/skills/project-run/SKILL.md"
-check "rex-agent skill mentions report.prev.md" grep -q 'report.prev.md' "$REPO_ROOT/skills/rex-agent/SKILL.md"
+check "project guide gate names the mode" grep -q 'config get mode' "$REPO_ROOT/guide/project.md"
+check "panes guide mentions report.prev.md" grep -q 'report.prev.md' "$REPO_ROOT/guide/panes.md"
 check "help mentions report.prev.md" bash -c "'$CLI' help | grep -q report.prev.md"
+check "help mentions guide" bash -c "'$CLI' help | grep -q 'rex-agent guide'"
 
 check "LICENSE is Apache" grep -q 'Apache License' "$REPO_ROOT/LICENSE"
-check "README mentions setup command" grep -q '/rex-agent:setup' "$REPO_ROOT/README.md"
+check "README mentions /rex-agent setup" grep -qF '/rex-agent setup' "$REPO_ROOT/README.md"
+check "README mentions rex-agent guide" grep -qF 'rex-agent guide' "$REPO_ROOT/README.md"

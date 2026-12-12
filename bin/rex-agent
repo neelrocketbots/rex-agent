@@ -23,6 +23,8 @@
 #   rex-agent trusted DIR           is DIR (or a parent) trusted by Claude Code? exit 0 trusted,
 #                                   1 not trusted, 3 unknown (no readable state file)
 #   rex-agent trust DIR             mark DIR trusted in Claude Code's state file
+#   rex-agent guide [project]       print how to run and supervise a pane subagent, or how a
+#                                   project run works (guide/panes.md, guide/project.md)
 #   rex-agent version
 #
 # Settings live in ${XDG_CONFIG_HOME:-~/.config}/rex-agent/config.json:
@@ -234,6 +236,18 @@ case "${1:-}" in
   version|--version) echo "$VERSION"; exit 0;;
   config) shift; cmd_config "$@"; exit 0;;
   doctor) shift; cmd_doctor "$@"; exit 0;;
+  guide)
+    shift
+    case "${1:-}" in
+      "") gf=panes.md;;
+      project) gf=project.md;;
+      *) die "unknown guide: $1 (try: rex-agent guide [project])";;
+    esac
+    [ $# -le 1 ] || die "guide takes at most one argument"
+    self="$(real_path "$0")"
+    gpath="${self%/*}/../guide/$gf"
+    [ -f "$gpath" ] || { echo "rex-agent: guide file not found: $gpath" >&2; exit 1; }
+    cat "$gpath"; exit 0;;
 esac
 
 root="${REX_AGENT_DIR:-$(cfg_get dir)}"

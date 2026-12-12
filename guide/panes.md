@@ -1,8 +1,3 @@
----
-name: rex-agent
-description: Run a subagent as its own Claude Code session in a Rex pane, then wait for it, relay its questions, read its report and close the pane. Use this whenever you are about to spawn a subagent while in a Rex terminal (REX_BLOCK is set) - an implementer, a reviewer, a researcher, parallel agents, or any dispatch another skill asks for - and whenever the person says "in a pane", "spawn an agent in Rex", "so I can watch it", or asks how to answer or resume an agent that is running in a pane. Also use it to decide between a pane and the in-process Agent tool.
----
-
 # Subagents in Rex panes
 
 A pane subagent is a full `claude` session in its own Rex pane. The person can watch
@@ -11,9 +6,7 @@ none of that. The price is tokens: measured on the same briefs, a pane reaches t
 same result at about the same speed but reads 10-25% more input, because it starts
 with the person's whole setup loaded.
 
-The `rex-agent` command does the plumbing. If it is not on PATH, the note injected at
-session start gives its absolute path; it is also `bin/rex-agent` in this plugin, two
-folders above this skill's base directory. Do not hand-write `rex split ... claude`:
+The `rex-agent` command does the plumbing; the session-start note and the /rex-agent command give its absolute path. Do not hand-write `rex split ... claude`:
 the command installs the hooks that tell you when the subagent stopped, why, and
 whether it is waiting on the person.
 
@@ -105,8 +98,8 @@ report"). Fill it into the brief as written, then append:
   only once. Run one `wait` per task concurrently.
 - **Names.** Name tasks after the role (`t3-impl`, `t3-review`) and close each once
   read. `rex-agent list` shows what is still open.
-- **Project runs.** When the tasks are a project's issues, read the `project-run`
-  skill first: each implementer works in its issue's own worktree.
+- **Project runs.** When the tasks are a project's issues, run
+  `rex-agent guide project` and follow it: each implementer works in its issue's own worktree.
 
 ## Reference
 
@@ -118,4 +111,4 @@ report"). Fill it into the brief as written, then append:
   one), so a fix round that stops without writing a new `report.md` makes `wait` exit
   2, not 0. Read `report.prev.md` if you need the earlier round.
 - A task name can be reused once its pane is closed; its old report is cleared.
-- `/rex-agent:mode` shows or changes the mode; `/rex-agent:setup` checks the install.
+- `/rex-agent auto|always|off` changes the mode; `/rex-agent setup` checks the install.

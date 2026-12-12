@@ -17,18 +17,26 @@ check_eq "default: event name" SessionStart "$(printf '%s' "$out" | jq -r .hookS
 c="$(ctx "$out")"
 check "default: mode auto" grep -q 'mode: auto' <<<"$c"
 check "default: absolute CLI path" grep -qF "CLI: $REPO_ROOT/bin/rex-agent" <<<"$c"
-check "default: project line" grep -q 'project-run' <<<"$c"
+check "default: mentions guide" grep -q 'guide' <<<"$c"
+check "default: guide with absolute CLI path" grep -qF "$REPO_ROOT/bin/rex-agent guide" <<<"$c"
+check "default: no rex-agent skill" bash -c '! grep -q "rex-agent skill" <<<"$1"' _ "$c"
+check "default: guide project line" grep -qF 'guide project' <<<"$c"
+check "default: run line" grep -qF '/rex-agent run' <<<"$c"
 
 "$CLI" config set worktrees off >/dev/null 2>&1
 out="$(bash "$HOOK")"
 check "worktrees off: output is not empty" test -n "$out"
 check "worktrees off: valid json" jq -e . <<<"$out"
 check "worktrees off: context is not empty" test -n "$(ctx "$out")"
-check "worktrees off: no project line" bash -c '! grep -q project-run <<<"$1"' _ "$(ctx "$out")"
+check "worktrees off: no guide project" bash -c '! grep -qF "guide project" <<<"$1"' _ "$(ctx "$out")"
+check "worktrees off: no run line" bash -c '! grep -qF "/rex-agent run" <<<"$1"' _ "$(ctx "$out")"
 "$CLI" config set worktrees on >/dev/null 2>&1
 
 "$CLI" config set mode always >/dev/null 2>&1
-check "mode always" grep -q 'mode: always' <<<"$(ctx "$(bash "$HOOK")")"
+ca="$(ctx "$(bash "$HOOK")")"
+check "mode always" grep -q 'mode: always' <<<"$ca"
+check "mode always: guide with absolute CLI path" grep -qF "$REPO_ROOT/bin/rex-agent guide" <<<"$ca"
+check "mode always: no rex-agent skill" bash -c '! grep -q "rex-agent skill" <<<"$1"' _ "$ca"
 
 "$CLI" config set mode off >/dev/null 2>&1
 check_eq "mode off: empty output" "" "$(bash "$HOOK" 2>&1)"

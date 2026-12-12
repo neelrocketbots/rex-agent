@@ -162,3 +162,22 @@ check_exit "wait: a new report exits 0" 0 "$CLI" wait fix --timeout 5
 check "answer: an older report.prev.md is overwritten" grep -q 'round-2 report' "$fx/report.prev.md"
 check "answer: send and Enter reached the pane" grep -q 'send-key -b block:stub-1 enter' "$REX_STUB_LOG"
 unset REX_AGENT_DIR
+
+# guide
+g="$("$CLI" guide 2>&1)"; rc=$?
+check_eq "guide exits 0" 0 "$rc"
+check "guide has the wait exit codes" grep -qi 'needs' <<<"$g"
+check "guide names spawn" grep -qF 'rex-agent spawn' <<<"$g"
+gp="$("$CLI" guide project 2>&1)"; rc=$?
+check_eq "guide project exits 0" 0 "$rc"
+check "guide project names worktree" grep -qF 'rex-agent worktree' <<<"$gp"
+check "guide project names REX_AGENT_NO_WT=1" grep -qF 'REX_AGENT_NO_WT=1' <<<"$gp"
+check_exit "guide nope exits 64" 64 "$CLI" guide nope
+check_exit "guide project extra exits 64" 64 "$CLI" guide project more
+mkdir -p "$TEST_DIR/link"
+ln -s "$CLI" "$TEST_DIR/link/rex-agent"
+check "guide through a symlink prints the guide" grep -qF 'rex-agent spawn' <<<"$("$TEST_DIR/link/rex-agent" guide 2>&1)"
+check "guide project through a symlink" grep -qF 'REX_AGENT_NO_WT=1' <<<"$("$TEST_DIR/link/rex-agent" guide project 2>&1)"
+check "guides do not name the rex-agent skill" bash -c '! grep -qF "the \`rex-agent\` skill" <<<"$1"' _ "$g$gp"
+check "guides do not name the project-run skill" bash -c '! grep -qF "\`project-run\` skill" <<<"$1"' _ "$g$gp"
+check "guides do not say 'this skill'" bash -c '! grep -qi "this skill" <<<"$1"' _ "$g$gp"

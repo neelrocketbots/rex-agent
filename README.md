@@ -14,14 +14,28 @@ A Claude Code plugin that runs subagents as their own Claude Code sessions in Re
 ```
 /plugin marketplace add <path or repo>
 /plugin install rex-agent@rex-agent
-/rex-agent:setup
+/rex-agent setup
 ```
 
-`/rex-agent:setup` checks prerequisites, asks for your settings, offers to remove an older hand-made install and can run a smoke test. Before the single yes/no question about the old install it prints the exact paragraph it would remove from each `CLAUDE.md` and the exact path of each folder and symlink it would remove. Only the `rex-agent` CLI is pre-approved for the command, so the edit and the removals each get a permission prompt from Claude Code; those prompts are expected.
+`/rex-agent setup` checks prerequisites, asks for your settings, offers to remove an older hand-made install and can run a smoke test. Before the single yes/no question about the old install it prints the exact paragraph it would remove from each `CLAUDE.md` and the exact path of each folder and symlink it would remove. Only the `rex-agent` CLI is pre-approved for the command, so the edit and the removals each get a permission prompt from Claude Code; those prompts are expected.
+
+## The command
+
+One slash command, `/rex-agent`, chosen by its first argument:
+
+| You type | What happens |
+| --- | --- |
+| `/rex-agent` or `/rex-agent status` | Shows the mode and where it comes from, the other settings, and the open panes |
+| `/rex-agent auto`, `always` or `off` | Sets the mode. It applies to new sessions, and to the current one after the next clear or compact |
+| `/rex-agent setup` | Checks the install, asks for settings, migrates an old install, offers a smoke test |
+| `/rex-agent run <plan>` | Runs a plan as a project run: subagent-driven-development with one worktree and one pane per issue |
+| `/rex-agent <task>` | Runs the task as one pane subagent, whatever the mode is |
+
+The instructions for Claude live in the CLI: `rex-agent guide` prints how to run and supervise a pane subagent, and `rex-agent guide project` prints how a project run works. Both ship in `guide/`, so they cannot drift from the CLI they describe. The session-start note and the command both point at them.
 
 ## Modes
 
-Set with `/rex-agent:mode [auto|always|off]`. A new mode applies to new sessions, and to the current one after the next clear or compact. Saying "in a pane" or "natively" in a request overrides the mode for that request.
+Saying "in a pane" or "natively" in a request overrides the mode for that request.
 
 | Mode | Behaviour |
 | --- | --- |
@@ -62,7 +76,8 @@ Run `bin/rex-agent help` for the full usage.
 | `trusted DIR` | Is DIR (or a parent) trusted by Claude Code? Exit 0 yes, 1 no, 3 unknown |
 | `trust DIR` | Mark DIR trusted in Claude Code's state file; a symlinked state file is written through, so the link stays |
 | `worktree ISSUE --base BRANCH` | Print the path of ISSUE's worktree, creating it if needed (`--base` may not start with `-`) |
-| `doctor [--json]` | Check dependencies, config and leftovers of the old setup; `legacy.binLink` appears only for a symlink into the old `skills/rex-agent/` |
+| `guide [project]` | Print the pane-subagent guide, or the project-run guide |
+| `doctor [--json]` | Check dependencies, config and leftovers of the old setup; `legacy.binLink` appears only for a symlink into an old hand-made install |
 | `version` | Print the version |
 
 ### Wait exit codes
@@ -81,7 +96,7 @@ A pane started in a folder Claude Code does not trust stops at the trust prompt.
 
 ## Project runs
 
-When a session on a project branch runs subagent-driven-development, the `project-run` skill adapts it. A project branch starts with `flight/` or with a prefix in `~/.config/rex-mods/config.json`, key `linear.projectBranchPrefixes`. The skill does not apply when the mode is `off`, unless you ask for a project run or for panes.
+`/rex-agent run <plan>`, or a session on a project branch that runs subagent-driven-development, follows `rex-agent guide project`. A project branch starts with `flight/` or with a prefix in `~/.config/rex-mods/config.json`, key `linear.projectBranchPrefixes`. The guide does not apply when the mode is `off`, unless you ask for a project run or for panes.
 
 1. Map each task to its issue once, before any dispatch, and confirm the table with you.
 2. Work out the order: independent tasks branch from the project branch, dependent tasks wait for their parent. A task with two parents is created from the first parent's branch and the second is merged in, in the child's worktree, before the implementer starts. Dependent tasks use `REX_AGENT_NO_WT=1 rex-agent worktree ...`, because basing a worktree on a local, unpushed parent branch needs plain git.
