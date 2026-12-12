@@ -1,0 +1,21 @@
+#!/bin/bash
+. "$(dirname "$0")/lib.sh"
+
+pj="$REPO_ROOT/.claude-plugin/plugin.json"
+mj="$REPO_ROOT/.claude-plugin/marketplace.json"
+
+check "plugin.json parses" jq -e . "$pj"
+check "marketplace.json parses" jq -e . "$mj"
+check_eq "plugin name" rex-agent "$(jq -r .name "$pj" 2>/dev/null)"
+check_eq "plugin version" 0.1.0 "$(jq -r .version "$pj" 2>/dev/null)"
+check_eq "marketplace first plugin source" ./ "$(jq -r '.plugins[0].source' "$mj" 2>/dev/null)"
+
+for c in setup mode; do
+  f="$REPO_ROOT/commands/$c.md"
+  check "commands/$c.md exists" test -f "$f"
+  check_eq "commands/$c.md starts with ---" "---" "$(head -n 1 "$f" 2>/dev/null)"
+  check_exit "commands/$c.md has no home path" 1 grep -q '/Users/' "$f"
+done
+
+check "LICENSE is Apache" grep -q 'Apache License' "$REPO_ROOT/LICENSE"
+check "README mentions setup command" grep -q '/rex-agent:setup' "$REPO_ROOT/README.md"
