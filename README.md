@@ -6,9 +6,9 @@
 
 A Claude Code plugin that runs subagents as their own Claude Code sessions in [Rex](https://www.superlogical.com/rex) panes, so you can watch them work, answer their questions and steer them. On a project branch, each issue gets its own worktree and pane.
 
-![A project run: the orchestrating session on top, one pane per issue below](docs/images/project-run.png)
+![Three subagents, each in its own pane](docs/images/panes.png)
 
-<sub>The images on this page are illustrations with made-up data.</sub>
+<sub>The images on this page are text captured from real runs in a demo repo and re-rendered, with paths shortened.</sub>
 
 ## Install
 
@@ -36,7 +36,7 @@ Inside a Rex terminal the plugin tells each session when a subagent belongs in a
 
 When a pane subagent asks something, the question comes back to your main session and your answer is passed on. You can also type straight into its pane.
 
-![A subagent's question relayed to the main session](docs/images/question.png)
+![The commands the main session runs when a subagent asks something, and the subagent's pane](docs/images/question.png)
 
 ## Modes
 
@@ -58,6 +58,15 @@ When a pane subagent asks something, the question comes back to your main sessio
 - independent issues run side by side, up to `parallel` at once; a dependent issue waits for its parent and branches from it;
 - after a clean review the branch is left alone, or pushed with a draft pull request (`afterReview`);
 - the final review runs on a throwaway branch that merges all the issue branches. Nothing is merged for you.
+
+The session shows this table when the run starts and each time a task changes state:
+
+```
+Task  Issue    Depends on  Base branch               State
+1     SHOP-41  -           flight/checkout-redesign  review clean
+2     SHOP-42  -           flight/checkout-redesign  fix round 1
+3     SHOP-43  Task 1      SHOP-41                   implementing
+```
 
 ## Settings
 

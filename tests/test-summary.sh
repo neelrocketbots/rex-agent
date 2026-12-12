@@ -8,7 +8,7 @@ cfg="$XDG_CONFIG_HOME/rex-agent/config.json"
 out="$("$CLI" summary 2>&1)"
 check_eq "summary: default auto sentence" "Pane subagents are on auto (the default): implementers, reviewers and long work
 run in panes; quick lookups stay in-process." "$(printf '%s\n' "$out" | sed -n 1,2p)"
-check "summary: settings line with ~ folder" grep -qE '^worktrees on · parallel 3 · afterReview leave · lean on · task files in ~/\.rex-agent/' <<<"$out"
+check "summary: settings line with ~ folder" grep -qE '^worktrees on · parallel 3 · afterReview leave · lean on · task files in ~/\.rex-agent$' <<<"$out"
 check "summary: no tasks" grep -qxF 'No panes open.' <<<"$out"
 check "summary: no clean hint without tasks" bash -c '! grep -q "rex-agent clean" <<<"$1"' _ "$out"
 check "summary: switch line last" test "$(printf '%s\n' "$out" | tail -1)" = 'Switch with /rex-agent:rex-agent auto|always|off'
@@ -36,7 +36,13 @@ check "summary: working row, short block id" grep -qE '^shop-42-impl +working +b
 check "summary: no hint while all panes are open" bash -c '! grep -q "rex-agent clean" <<<"$1"' _ "$out"
 mk a-review block:01a2688f-70cd-789b-8546-43f855973d72 stop
 out="$("$CLI" summary)"
-check "summary: long id cut to 8 characters" grep -qE '^a-review +pane-gone +block:01a2688f$' <<<"$out"
+check "summary: long id cut to 8 characters" grep -qE '^a-review +pane-gone +block:…55973d72$' <<<"$out"
+check "summary: columns align" test "$(printf '%s\n' "$out" | grep -E '^(Task|a-review|shop-42-impl) ' | awk '{print index($0,$2)}' | sort -u | wc -l | tr -d ' ')" = 1
+check "summary: clean hint when a pane is gone" grep -qxF 'Run rex-agent clean to remove finished tasks.' <<<"$out"
+check "summary: hint before the switch line" test "$(printf '%s\n' "$out" | tail -3 | head -1)" = 'Run rex-agent clean to remove finished tasks.'
+check_exit "summary rejects arguments" 64 "$CLI" summary x
+unset REX_AGENT_DIR
+ <<<"$out"
 check "summary: columns align" test "$(printf '%s\n' "$out" | grep -E '^(Task|a-review|shop-42-impl) ' | awk '{print index($0,$2)}' | sort -u | wc -l | tr -d ' ')" = 1
 check "summary: clean hint when a pane is gone" grep -qxF 'Run rex-agent clean to remove finished tasks.' <<<"$out"
 check "summary: hint before the switch line" test "$(printf '%s\n' "$out" | tail -3 | head -1)" = 'Run rex-agent clean to remove finished tasks.'

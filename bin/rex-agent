@@ -513,7 +513,7 @@ summary)
     off) echo "Pane subagents are off ($src): subagents run in-process unless you ask for a pane.";;
   esac
   echo
-  tdir="$root"; case "$tdir" in "$HOME"/*) tdir="~/${tdir#"$HOME"/}";; esac
+  if [ -n "${REX_AGENT_DIR:-}" ]; then tdir="$root"; else tdir="$(cfg_get dir)"; fi; case "$tdir" in "$HOME") tdir="~";; esac; case "$tdir" in "$HOME"/*) tdir="~/${tdir#"$HOME"/}";; esac
   echo "worktrees $(cfg_get worktrees) · parallel $(cfg_get parallel) · afterReview $(cfg_get afterReview) · lean $(cfg_get lean) · task files in $tdir"
   echo
   rows=""; finished=0; w=4
@@ -521,8 +521,10 @@ summary)
     for d in "$root"/*/; do
       [ -f "$d/brief.md" ] || continue
       st="$(state_of "${d%/}")"; nm="$(basename "$d")"
+      case "$st" in stopped-without-report|attention) st=needs-you;; esac
       bl="$(cat "$d/block" 2>/dev/null || true)"; bl="${bl#block:}"
-      if [ -n "$bl" ]; then bl="block:$(printf '%s' "$bl" | cut -c1-8)"; else bl="-"; fi
+      # the last 8 characters: block ids share a time-based prefix
+      if [ -z "$bl" ]; then bl="-"; elif [ ${#bl} -le 8 ]; then bl="block:$bl"; else bl="block:…$(printf '%s' "$bl" | tail -c 8)"; fi
       rows="$rows$nm $st $bl
 "
       [ ${#nm} -gt "$w" ] && w=${#nm}
