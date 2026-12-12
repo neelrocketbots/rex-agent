@@ -30,6 +30,6 @@ esac
 text="${text//\{CLI\}/$cli}"
 if [ "$worktrees" = "on" ]; then
   text="$text
-Before running subagent-driven-development from a project branch, run \`$cli guide project\` and follow it: each task's implementer works in its issue's own worktree. The person can also start one with /rex-agent run <plan>."
+Before running subagent-driven-development from a project branch, run \`$cli guide project\` and follow it: each task's implementer works in its issue's own worktree. The person can also start one with /rex-agent:rex-agent run <plan>."
 fi
 emit "$text"

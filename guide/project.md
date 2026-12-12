@@ -6,7 +6,7 @@ project's issues and gets its own worktree and branch, so implementers cannot st
 on each other, independent issues can run side by side, and each issue ends as its
 own reviewable branch.
 
-This applies to `/rex-agent run <plan>` and to any subagent-driven-development run from a project branch. It changes only *where* each implementer works and *when* it is dispatched.
+This applies to `/rex-agent:rex-agent run <plan>` and to any subagent-driven-development run from a project branch. It changes only *where* each implementer works and *when* it is dispatched.
 Everything else stays as the plan-execution skill says: the ledger, the briefs, the
 task review, the fix loop, the final review. Read that skill too, and use
 `rex-agent guide` for the panes.

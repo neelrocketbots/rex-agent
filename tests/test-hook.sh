@@ -21,7 +21,7 @@ check "default: mentions guide" grep -q 'guide' <<<"$c"
 check "default: guide with absolute CLI path" grep -qF "$REPO_ROOT/bin/rex-agent guide" <<<"$c"
 check "default: no rex-agent skill" bash -c '! grep -q "rex-agent skill" <<<"$1"' _ "$c"
 check "default: guide project line" grep -qF 'guide project' <<<"$c"
-check "default: run line" grep -qF '/rex-agent run' <<<"$c"
+check "default: run line" grep -qF '/rex-agent:rex-agent run' <<<"$c"
 
 "$CLI" config set worktrees off >/dev/null 2>&1
 out="$(bash "$HOOK")"
@@ -29,7 +29,7 @@ check "worktrees off: output is not empty" test -n "$out"
 check "worktrees off: valid json" jq -e . <<<"$out"
 check "worktrees off: context is not empty" test -n "$(ctx "$out")"
 check "worktrees off: no guide project" bash -c '! grep -qF "guide project" <<<"$1"' _ "$(ctx "$out")"
-check "worktrees off: no run line" bash -c '! grep -qF "/rex-agent run" <<<"$1"' _ "$(ctx "$out")"
+check "worktrees off: no run line" bash -c '! grep -qF "/rex-agent:rex-agent run" <<<"$1"' _ "$(ctx "$out")"
 "$CLI" config set worktrees on >/dev/null 2>&1
 
 "$CLI" config set mode always >/dev/null 2>&1

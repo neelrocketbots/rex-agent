@@ -6,7 +6,7 @@ none of that. The price is tokens: measured on the same briefs, a pane reaches t
 same result at about the same speed but reads 10-25% more input, because it starts
 with the person's whole setup loaded.
 
-The `rex-agent` command does the plumbing; the session-start note and the /rex-agent command give its absolute path. Do not hand-write `rex split ... claude`:
+The `rex-agent` command does the plumbing; the session-start note and the /rex-agent:rex-agent command give its absolute path. Do not hand-write `rex split ... claude`:
 the command installs the hooks that tell you when the subagent stopped, why, and
 whether it is waiting on the person.
 
@@ -118,4 +118,4 @@ report"). Fill it into the brief as written, then append:
 - A task name can be reused once its pane is closed; its old report (and `report.prev.md`) is cleared.
 - `rex-agent clean` deletes the folders of every task in this project whose pane is gone or
   whose session ended, and leaves tasks with an open pane; `clean --dry-run` only lists them.
-- `/rex-agent auto|always|off` changes the mode; `/rex-agent setup` checks the install.
+- `/rex-agent:rex-agent auto|always|off` changes the mode; `/rex-agent:rex-agent setup` checks the install.
