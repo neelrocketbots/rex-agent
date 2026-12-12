@@ -34,5 +34,9 @@ check "help mentions report.prev.md" bash -c "'$CLI' help | grep -q report.prev.
 check "help mentions guide" bash -c "'$CLI' help | grep -q 'rex-agent guide'"
 
 check "LICENSE is Apache" grep -q 'Apache License' "$REPO_ROOT/LICENSE"
-check "README mentions /rex-agent setup" grep -qF '/rex-agent setup' "$REPO_ROOT/README.md"
+check "README mentions /rex-agent:rex-agent setup" grep -qF '/rex-agent:rex-agent setup' "$REPO_ROOT/README.md"
 check "README mentions rex-agent guide" grep -qF 'rex-agent guide' "$REPO_ROOT/README.md"
+ci="$REPO_ROOT/.github/workflows/ci.yml"
+check "CI workflow exists" test -f "$ci"
+check "CI workflow names the job tests" grep -qE '^    name: tests$' "$ci"
+check "README has the CI badge" grep -qF 'actions/workflows/ci.yml/badge.svg' "$REPO_ROOT/README.md"
