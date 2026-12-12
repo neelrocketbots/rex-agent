@@ -6,9 +6,9 @@
 
 A Claude Code plugin that runs subagents as their own Claude Code sessions in [Rex](https://www.superlogical.com/rex) panes, so you can watch them work, answer their questions and steer them. On a project branch, each issue gets its own worktree and pane.
 
-![A project run: the orchestrating session on top, one pane per issue below](docs/images/project-run.png)
+![Three subagents, each in its own pane](docs/images/panes.png)
 
-<sub>The images on this page are illustrations with made-up data.</sub>
+<sub>The images on this page are text captured from real runs in a demo repo and re-rendered, with paths shortened.</sub>
 
 ## Install
 
@@ -36,7 +36,7 @@ Inside a Rex terminal the plugin tells each session when a subagent belongs in a
 
 When a pane subagent asks something, the question comes back to your main session and your answer is passed on. You can also type straight into its pane.
 
-![A subagent's question relayed to the main session](docs/images/question.png)
+![The commands the main session runs when a subagent asks something, and the subagent's pane](docs/images/question.png)
 
 ## Modes
 
@@ -59,6 +59,15 @@ When a pane subagent asks something, the question comes back to your main sessio
 - after a clean review the branch is left alone, or pushed with a draft pull request (`afterReview`);
 - the final review runs on a throwaway branch that merges all the issue branches. Nothing is merged for you.
 
+The session shows this table when the run starts and each time a task changes state:
+
+```
+Task  Issue    Depends on  Base branch               State
+1     SHOP-41  -           flight/checkout-redesign  review clean
+2     SHOP-42  -           flight/checkout-redesign  fix round 1
+3     SHOP-43  Task 1      SHOP-41                   implementing
+```
+
 ## Settings
 
 Stored in `~/.config/rex-agent/config.json`; change them with `setup` or `rex-agent config set KEY VALUE`.
@@ -69,6 +78,7 @@ Stored in `~/.config/rex-agent/config.json`; change them with `setup` or `rex-ag
 | `worktrees` | `on`, `off` | `on` |
 | `parallel` | `1`, `2`, `3` | `3` |
 | `afterReview` | `leave`, `draft-pr` | `leave` |
+| `lean` | `on`, `off`: panes start without skills, slash commands or MCP servers (`spawn --full` loads them) | `on` |
 | `dir` | base folder for task files | `~/.rex-agent` |
 
 Task files (brief, report, event log) live in `~/.rex-agent/<project>/<task>`, outside your repositories, and are deleted when a task's pane is closed.
@@ -80,6 +90,7 @@ Claude drives the `rex-agent` CLI for you; `rex-agent help` lists every command.
 | Command | What it does |
 | --- | --- |
 | `rex-agent list` | Tasks in the current project and their state |
+| `rex-agent summary` | The settings and open tasks, as `/rex-agent:rex-agent status` shows them |
 | `rex-agent close NAME` | Close a task's pane and delete its files (`--keep` keeps them) |
 | `rex-agent clean` | Delete the files of tasks whose pane is gone |
 | `rex-agent trust DIR` | Mark a folder trusted, so a pane started there does not stop at Claude Code's trust prompt |

@@ -73,7 +73,8 @@ Then dispatch as the plan-execution skill says, with these differences:
 - The implementer pane's `--cwd` is the worktree path, and so is "Work from:" in
   its brief. Name the pane after the issue (`shop-62-impl`).
 - Every file path you hand over is absolute. The brief, the report file and the
-  ledger stay in the project worktree's plan workspace; only the code lives in the
+  ledger stay in the project worktree's plan workspace (pass the report file as
+  `rex-agent spawn --report <file>`); only the code lives in the
   issue worktree.
 - The task reviewer, the review package and any fix round use the same worktree.
 - Two implementers never share a worktree. One issue, one implementer.
@@ -88,6 +89,21 @@ keep one `wait` per pane running.
 
 Update the ledger each time a task changes state. With several in flight it is the
 only reliable record of which issue is where.
+
+### The task table
+
+Show this table when the run starts and again each time a task changes state,
+followed by one line per change:
+
+    Task  Issue    Depends on  Base branch               State
+    1     SHOP-41  -           flight/checkout-redesign  review clean
+    2     SHOP-42  -           flight/checkout-redesign  fix round 1
+    3     SHOP-43  Task 1      SHOP-41                   implementing
+
+State is one of: waiting, implementing, in review, fix round N, review clean,
+PR opened. A change line names the issue, what happened, the model and the pane, for
+example "SHOP-43 started in its own worktree, branched from SHOP-41 (haiku: the task
+is fully specified)."
 
 ## 5. When a task's review is clean
 

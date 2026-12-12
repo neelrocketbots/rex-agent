@@ -10,7 +10,7 @@ Choose the case by the first word of the arguments.
 
 ## Nothing, or `status`
 
-Run `CLI config show --json` and `CLI list`. Tell the person the mode and where it comes from (default, file or env) in one sentence, the other four settings in one line, and the open panes (or that there are none). If `list` shows tasks that are `ended` or `pane-gone`, mention that `CLI clean` deletes their task folders (`CLI clean --dry-run` shows which).
+Run `CLI summary` and show its output to the person exactly as printed, in a code block, with nothing added before or after.
 
 ## `auto`, `always` or `off`
 
@@ -28,7 +28,9 @@ Set up the rex-agent plugin. Follow these steps in order.
    - How many issues run at once: 1, 2, 3.
    - After a task passes review: `leave` (recommended), or `draft-pr`, described as "pushes the branch and opens a draft pull request".
 
-   Then ask in plain text where task files go: they live in `<dir>/<project>/<task>`, outside the repositories, and `dir` defaults to `~/.rex-agent`. Offer the current `dir` as the default, or another absolute base folder. Write each answer with `CLI config set KEY VALUE` (keys: `mode`, `worktrees`, `parallel`, `afterReview`, `dir`).
+   - Lean panes: `on` (recommended), described as "panes start without skills, slash commands or MCP servers, which cuts their token use; `spawn --full` loads them for one task", or `off`.
+
+   Then ask in plain text where task files go: they live in `<dir>/<project>/<task>`, outside the repositories, and `dir` defaults to `~/.rex-agent`. Offer the current `dir` as the default, or another absolute base folder. Write each answer with `CLI config set KEY VALUE` (keys: `mode`, `worktrees`, `parallel`, `afterReview`, `lean`, `dir`).
 
 3. If `legacy` in the doctor output lists anything (a CLAUDE.md is listed only when its paragraph names the old skill and never mentions the plugin), show the change before you ask. Read each listed CLAUDE.md and print, per file, its path and the exact "Subagents in Rex panes" paragraph that would be removed (that paragraph only, as it stands in the file). Print the exact path of every skill folder and of the `binLink` symlink that would be removed. Then ask once, as a single yes/no question, whether to apply all of it. Only on yes:
    - delete that paragraph from each listed CLAUDE.md with Edit;
