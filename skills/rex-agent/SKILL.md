@@ -43,8 +43,12 @@ Say which you used and why, in one line. The person is paying for the difference
    report goes.
 3. **Spawn**: `rex-agent spawn --task <name> --model <tier> --brief <file> --cwd <folder>`.
    Tell the person the block id it prints, so they can find the pane.
-4. **Wait**: `rex-agent wait <name> --timeout <seconds>`, with a long timeout. Do not
-   poll the pane or guess. Each `wait` returns the next thing that happened.
+4. **Wait**: `rex-agent wait <name> --timeout <seconds>`. Do not poll the pane or
+   guess. Each `wait` returns the next thing that happened. `--timeout` (default 3600)
+   must be shorter than the calling tool's own time limit, or the Bash call is cut off
+   with `wait` still running: pick a `--timeout` under that limit, or run the `wait`
+   in the background and read its output when it ends. `--rearm` skips events that
+   already happened, so use it only to ignore what is already in the log.
 5. **Act on the exit code** (below) and relay the report.
 6. **Close**: `rex-agent close <name>`, unless the person is talking to that pane or
    asked to keep it.
@@ -110,5 +114,8 @@ report"). Fill it into the brief as written, then append:
 - Each task has a folder under `rex-agent config get dir`: `brief.md`, `report.md`,
   `block` (the pane's id) and `events` (one line per start, prompt, stop, attention
   and end).
+- `answer` first moves the task's `report.md` to `report.prev.md` (replacing an older
+  one), so a fix round that stops without writing a new `report.md` makes `wait` exit
+  2, not 0. Read `report.prev.md` if you need the earlier round.
 - A task name can be reused once its pane is closed; its old report is cleared.
 - `/rex-agent:mode` shows or changes the mode; `/rex-agent:setup` checks the install.

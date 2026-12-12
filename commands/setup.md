@@ -1,6 +1,6 @@
 ---
 description: Check prerequisites, choose the mode and options, and migrate an older hand-made install
-allowed-tools: Bash, AskUserQuestion, Read, Edit
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/bin/rex-agent":*), AskUserQuestion, Read
 ---
 
 Set up the rex-agent plugin. The CLI is `"${CLAUDE_PLUGIN_ROOT}/bin/rex-agent"`. Follow these steps in order.
@@ -15,12 +15,12 @@ Set up the rex-agent plugin. The CLI is `"${CLAUDE_PLUGIN_ROOT}/bin/rex-agent"`.
 
    Then ask in plain text where task folders go, offering the current `dir` as the default. Write each answer with `"${CLAUDE_PLUGIN_ROOT}/bin/rex-agent" config set KEY VALUE` (keys: `mode`, `worktrees`, `parallel`, `afterReview`, `dir`).
 
-3. If `legacy` in the doctor output lists anything, show each item and ask once whether to remove them all. Only on yes:
-   - delete the "Subagents in Rex panes" paragraph from each listed CLAUDE.md with Edit (that paragraph only);
+3. If `legacy` in the doctor output lists anything, show the change before you ask. Read each listed CLAUDE.md and print, per file, its path and the exact "Subagents in Rex panes" paragraph that would be removed (that paragraph only, as it stands in the file). Print the exact path of every skill folder and of the `binLink` symlink that would be removed. Then ask once, as a single yes/no question, whether to apply all of it. Only on yes:
+   - delete that paragraph from each listed CLAUDE.md with Edit;
    - remove each listed skill folder;
    - remove the `binLink` symlink.
 
-   Never do any of this without the yes.
+   The Edit and the removals are not pre-approved by this command, so the harness asks for permission on each; those prompts are expected. Show the person what each one is for and let them decide. Never do any of this without the yes.
 
 4. If `inRex` is true, offer a smoke test. On yes: get the task folder with `config get dir`, write a brief file there saying "Write the single word ok to your report file.", then run `spawn --task setup-smoke --model haiku --brief FILE`, `wait setup-smoke --timeout 120` and `close setup-smoke` (all through the CLI above). Report pass or fail with the wait exit code (0 is a pass).
 

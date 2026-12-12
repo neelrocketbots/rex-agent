@@ -18,12 +18,15 @@ task review, the fix loop, the final review. Read that skill too, and use the
 
 ## Does it apply?
 
-All three must hold, otherwise run the plan the ordinary way:
+All four must hold, otherwise run the plan the ordinary way:
 
 - `rex-agent config get worktrees` is `on`;
 - you are in a Rex terminal;
 - the current branch is a project branch (it starts with `flight/`, or with a prefix
-  in rex-mods' `projectBranchPrefixes`), or the person said this is a project run.
+  listed under `linear.projectBranchPrefixes` in `~/.config/rex-mods/config.json`;
+  the default is `flight/`), or the person said this is a project run;
+- the mode (`rex-agent config get mode`) is not `off`, or the person asked for a
+  project run or for panes.
 
 Read the settings once: `rex-agent config show --json` gives `parallel` (how many
 implementers at once) and `afterReview` (`leave` or `draft-pr`).
@@ -51,6 +54,10 @@ block) depends on that task. Everything else is independent.
 | One parent | the parent's branch | after the parent passes review |
 | Two parents | the first parent's branch, with the second merged in | after both pass review; a merge conflict stops the run with a question |
 
+The two-parent merge happens in the child's own worktree: create it with
+`rex-agent worktree` from the first parent's branch, merge the second parent's branch
+there, and only then dispatch the implementer.
+
 Write the order to the ledger as a table: task, issue, depends on, base branch.
 
 ## 3. Per task
@@ -60,6 +67,11 @@ Write the order to the ledger as a table: task, issue, depends on, base branch.
 prints the worktree's path and branch. It uses `wt create` when available (so the
 repo's own setup applies) and plain git otherwise, and it reuses a worktree that
 already exists. Record BASE with `git -C <path> rev-parse HEAD`.
+
+A dependent task is based on a parent branch that is local and not pushed, and `wt`
+may base the worktree on a remote ref instead. For those tasks call
+`REX_AGENT_NO_WT=1 rex-agent worktree <ISSUE> --base <parent branch> --json`, which
+uses plain git and so bases it on the local branch.
 
 Then dispatch as the plan-execution skill says, with these differences:
 
@@ -103,11 +115,22 @@ There is no single branch holding everything, so make one, unpushed:
 
     git worktree add <repo>/.worktrees/_integration-<project> -b integration/<project> <project branch>
 
+`<project>` is the project's name (for example `voice`), not its branch: a branch
+such as `flight/voice` would put a slash in the folder name.
+
 Merge each issue branch into it in dependency order, run the suite there, and give
 the whole-branch reviewer that diff. Send each finding back to the issue that owns
-the code, as one fix round in that issue's worktree. When the review is clean,
-remove the integration worktree and its branch; with findings still open, leave it
-and tell the person where it is.
+the code. That issue's panes are already closed, so a fix is a new implementer pane
+spawned in the owning issue's worktree, with the findings file as its brief. When the
+fix is done:
+
+- with `afterReview` `draft-pr`, push the fixed branch so the existing draft PR
+  updates, and say so in your reply (branch, PR URL);
+- merge the issue branch into the integration worktree again, and run the suite,
+  before the re-review.
+
+When the review is clean, remove the integration worktree and its branch; with
+findings still open, leave it and tell the person where it is.
 
 ## Stop and ask, do not guess
 

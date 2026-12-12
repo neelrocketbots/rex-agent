@@ -17,7 +17,7 @@ A Claude Code plugin that runs subagents as their own Claude Code sessions in Re
 /rex-agent:setup
 ```
 
-`/rex-agent:setup` checks prerequisites, asks for your settings, offers to remove an older hand-made install and can run a smoke test.
+`/rex-agent:setup` checks prerequisites, asks for your settings, offers to remove an older hand-made install and can run a smoke test. Before the single yes/no question about the old install it prints the exact paragraph it would remove from each `CLAUDE.md` and the exact path of each folder and symlink it would remove. Only the `rex-agent` CLI is pre-approved for the command, so the edit and the removals each get a permission prompt from Claude Code; those prompts are expected.
 
 ## Modes
 
@@ -38,10 +38,12 @@ Settings live in `${XDG_CONFIG_HOME:-~/.config}/rex-agent/config.json`, shared b
 | Key | Values | Default |
 | --- | --- | --- |
 | `mode` | `auto`, `always`, `off` | `auto` |
-| `dir` | folder for task folders (never under `/tmp`) | `~/.local/state/rex-agent/tasks` |
+| `dir` | absolute folder for task folders, no quote characters (never `/tmp` or `/private/tmp` or under them; `..` and doubled slashes are resolved first) | `~/.local/state/rex-agent/tasks` |
 | `worktrees` | `on`, `off` | `on` |
 | `parallel` | `1`, `2`, `3` | `3` |
 | `afterReview` | `leave`, `draft-pr` | `leave` |
+
+A value in the file or the environment that is not allowed (`parallel` "abc", `REX_AGENT_MODE=banana`) is ignored with a one-line warning on stderr and the default is used, so `config show --json` always answers. `spawn` still refuses a task folder under `/tmp`, a relative one or one with a quote character, before it creates anything.
 
 ## CLI
 
@@ -50,16 +52,17 @@ Run `bin/rex-agent help` for the full usage.
 | Command | What it does |
 | --- | --- |
 | `spawn --task NAME --model TIER --brief FILE` | Start a subagent in a new pane |
-| `wait NAME` | Wait for the next event: report, question, timeout or end |
-| `answer NAME TEXT` | Type a reply into the pane and press Enter |
+| `wait NAME [--timeout S]` | Wait for the next event: report, question, timeout or end. Keep `--timeout` (default 3600) under the calling tool's own time limit, or run it in the background; `--rearm` skips events that already happened |
+| `answer NAME TEXT` | Type a reply into the pane and press Enter. First moves the task's `report.md` to `report.prev.md`, so a stop without a new report is read as a question (`wait` exit 2), not as the old report |
 | `pick NAME N` | Choose option N in an open option picker |
 | `status NAME` | Show a task's state |
 | `list` | List tasks |
 | `close NAME` | Close the pane |
 | `config path\|get\|set\|show` | Read and write settings |
 | `trusted DIR` | Is DIR (or a parent) trusted by Claude Code? Exit 0 yes, 1 no, 3 unknown |
-| `trust DIR` | Mark DIR trusted in Claude Code's state file |
-| `doctor [--json]` | Check dependencies, config and leftovers of the old setup |
+| `trust DIR` | Mark DIR trusted in Claude Code's state file; a symlinked state file is written through, so the link stays |
+| `worktree ISSUE --base BRANCH` | Print the path of ISSUE's worktree, creating it if needed (`--base` may not start with `-`) |
+| `doctor [--json]` | Check dependencies, config and leftovers of the old setup; `legacy.binLink` appears only for a symlink into the old `skills/rex-agent/` |
 | `version` | Print the version |
 
 ### Wait exit codes
@@ -78,14 +81,14 @@ A pane started in a folder Claude Code does not trust stops at the trust prompt.
 
 ## Project runs
 
-When a session on a project branch (default prefix `flight/`) runs subagent-driven-development, the `project-run` skill adapts it:
+When a session on a project branch runs subagent-driven-development, the `project-run` skill adapts it. A project branch starts with `flight/` or with a prefix in `~/.config/rex-mods/config.json`, key `linear.projectBranchPrefixes`. The skill does not apply when the mode is `off`, unless you ask for a project run or for panes.
 
 1. Map each task to its issue once, before any dispatch, and confirm the table with you.
-2. Work out the order: independent tasks branch from the project branch, dependent tasks wait for their parent.
+2. Work out the order: independent tasks branch from the project branch, dependent tasks wait for their parent. A task with two parents is created from the first parent's branch and the second is merged in, in the child's worktree, before the implementer starts. Dependent tasks use `REX_AGENT_NO_WT=1 rex-agent worktree ...`, because basing a worktree on a local, unpushed parent branch needs plain git.
 3. Give each issue its own worktree at `<repo>/.worktrees/<ISSUE>`; the implementer and reviewers run in panes there.
 4. Run up to `parallel` implementers at once, one per worktree.
 5. After a clean review, `afterReview` decides: `draft-pr` pushes the branch and opens a draft PR, `leave` does nothing.
-6. Merge the issue branches into a throwaway integration worktree for the final whole-branch review.
+6. Merge the issue branches into a throwaway integration worktree (named after the project, not its branch) for the final whole-branch review. A finding is fixed by a new implementer pane in the owning issue's worktree; with `draft-pr` the fixed branch is pushed so the draft PR updates, and the branch is merged into the integration worktree again before the re-review.
 
 ## How it differs from Rex's `rex` skill
 
@@ -97,7 +100,7 @@ Rex's built-in `rex` skill teaches Claude the `rex` commands: sessions, tabs, pa
 bash tests/run.sh
 ```
 
-The tests put a stub `rex` first on PATH; no real pane or model call is made.
+The tests put a stub `rex` first on PATH; no real pane or model call is made. `run.sh` fails when a test file exits non-zero or prints no checks. Test folders live under `.worktrees/_bench/`, never `/tmp`.
 
 ## Licence
 
