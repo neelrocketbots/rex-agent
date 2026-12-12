@@ -57,4 +57,7 @@ check "list in repo B hides repo A's tasks" bash -c '! grep -q "^t1 " <<<"$1"' _
 check "list in repo A hides repo B's task" bash -c '! grep -q "only-b" <<<"$1"' _ "$(cd "$ra" && "$CLI" list 2>&1)"
 check "list in repo A shows t1" grep -q '^t1 ' <<<"$(cd "$ra" && "$CLI" list 2>&1)"
 check_exit "status in repo B of repo A's task fails" 64 bash -c "cd '$rb' && '$CLI' status t1"
+nt="$(cd "$rb" && "$CLI" status t1 2>&1)"
+check "no such task: hint names rex-agent root" grep -qF 'rex-agent root' <<<"$nt"
+check "no such task: hint names the folder looked in" grep -qF "$base/$(slug "$rb")" <<<"$nt"
 check_exit "spawn still refuses a /tmp root" 64 env REX_AGENT_DIR=/tmp/x "$CLI" spawn --task z --model haiku --brief "$brief" --no-trust-check

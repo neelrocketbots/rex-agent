@@ -37,7 +37,7 @@ Set up the rex-agent plugin. Follow these steps in order.
 
    The Edit and the removals are not pre-approved by this command, so the harness asks for permission on each; those prompts are expected. Show the person what each one is for and let them decide. Never do any of this without the yes.
 
-4. If `inRex` is true, offer a smoke test. On yes: get the task folder with `CLI root`, write a brief file there saying "Write the single word ok to your report file.", then run `CLI spawn --task setup-smoke --model haiku --brief FILE`, `CLI wait setup-smoke --timeout 120` and `CLI close setup-smoke`. Report pass or fail with the wait exit code (0 is a pass).
+4. If `inRex` is true, offer a smoke test. On yes: get the task folder with `CLI root`, write a brief file there saying "Write the single word ok to your report file." (that write is not pre-approved either, so it asks for permission like the removals), then run `CLI spawn --task setup-smoke --model haiku --brief FILE`, `CLI wait setup-smoke --timeout 120` and `CLI close setup-smoke`. Report pass or fail with the wait exit code (0 is a pass).
 
 5. Finish with a three-line summary of the settings.
 

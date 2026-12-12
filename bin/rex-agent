@@ -260,7 +260,7 @@ project_slug() {  # the main checkout root with every non-alphanumeric character
 }
 if [ -n "${REX_AGENT_DIR:-}" ]; then root="$REX_AGENT_DIR"
 else base="$(cfg_get dir)"; root="${base%/}/$(project_slug)"; fi
-need_task() { [ -n "${1:-}" ] || die "give a task name"; [ -d "$root/$1" ] || die "no such task: $1"; }
+need_task() { [ -n "${1:-}" ] || die "give a task name"; [ -d "$root/$1" ] || die "no such task: $1 (run it from the project it was spawned in, or check: rex-agent root; looked in $root)"; }
 pane_alive() { [ -n "$1" ] && rex block ls --json 2>/dev/null | grep -q "\"$1\""; }
 tail_pane() { rex capture -b "$1" --trim 2>/dev/null | grep -v '^[[:space:]]*$' | tail -25 || true; }
 last_event() { tail -1 "$1/events" 2>/dev/null | cut -d' ' -f2; }
