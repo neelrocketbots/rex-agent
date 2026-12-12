@@ -2,9 +2,15 @@
 
 A pane subagent is a full `claude` session in its own Rex pane. The person can watch
 it work, type to it, and see its permission prompts; an in-process subagent offers
-none of that. The price is tokens: measured on the same briefs, a pane reaches the
-same result at about the same speed but reads 10-25% more input, because it starts
-with the person's whole setup loaded.
+none of that. The price is tokens: on one benchmark run a pane used about the same
+new input (+9%) but re-read about 2.6 times the cached input, roughly 40% more input
+cost, and took about 30% more time. Lean mode (below) and `--report` reduce this.
+Panes pay off when an agent may need to ask something or be watched.
+
+Panes start lean by default: no skills or slash commands and no MCP servers
+(CLAUDE.md, hooks and permissions still load). Pass `--full` to `spawn` when the
+task needs a skill or an MCP server; `rex-agent config set lean off` turns lean off
+for every spawn.
 
 The `rex-agent` command does the plumbing; the session-start note and the /rex-agent:rex-agent command give its absolute path. Do not hand-write `rex split ... claude`:
 the command installs the hooks that tell you when the subagent stopped, why, and
@@ -84,10 +90,13 @@ written for the in-process Agent tool ("report back", "your final message is the
 report"). Fill it into the brief as written, then append:
 
     ## How reporting works in this setup
-    You are running in your own terminal pane. Write the full report to the file named
-    above, then write the short status (or, for a reviewer, the review itself) to the
-    report.md file your launch prompt named. If you have a question, ask it in your
-    reply and stop without writing report.md.
+    You are running in your own terminal pane. Write your report to the file your
+    launch prompt named. If you have a question, ask it in your reply and stop without
+    writing the report.
+
+Spawn with `--report <the template's report file>` (an absolute path whose folder
+exists) so the agent writes one report; `wait` prints that file. `close` and `clean`
+never delete a report outside the task folder.
 
 - **Fix rounds go back to the same pane.** Keep an implementer's pane open until its
   review is clean. Write the findings to a file and send one line naming it:
@@ -109,8 +118,8 @@ report"). Fill it into the brief as written, then append:
   base folder is configurable and `REX_AGENT_DIR` is used exactly, so `rex-agent root` prints
   the real folder for the current project. Run every task command (`wait`, `answer`, `pick`,
   `status`, `list`, `close`) from the same project as the `spawn`: the task folder is found
-  from the current folder. Each task folder holds `brief.md`, `report.md`,
-  `block` (the pane's id) and `events` (one line per start, prompt, stop, attention
+  from the current folder. Each task folder holds `brief.md`, `report.md`
+  (or `reportpath`, naming the file given to `--report`), `block` (the pane's id) and `events` (one line per start, prompt, stop, attention
   and end).
 - `answer` first moves the task's `report.md` to `report.prev.md` (replacing an older
   one), so a fix round that stops without writing a new `report.md` makes `wait` exit

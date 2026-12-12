@@ -69,6 +69,7 @@ Stored in `~/.config/rex-agent/config.json`; change them with `setup` or `rex-ag
 | `worktrees` | `on`, `off` | `on` |
 | `parallel` | `1`, `2`, `3` | `3` |
 | `afterReview` | `leave`, `draft-pr` | `leave` |
+| `lean` | `on`, `off`: panes start without skills, slash commands or MCP servers (`spawn --full` loads them) | `on` |
 | `dir` | base folder for task files | `~/.rex-agent` |
 
 Task files (brief, report, event log) live in `~/.rex-agent/<project>/<task>`, outside your repositories, and are deleted when a task's pane is closed.

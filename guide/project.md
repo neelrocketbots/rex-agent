@@ -73,7 +73,8 @@ Then dispatch as the plan-execution skill says, with these differences:
 - The implementer pane's `--cwd` is the worktree path, and so is "Work from:" in
   its brief. Name the pane after the issue (`shop-62-impl`).
 - Every file path you hand over is absolute. The brief, the report file and the
-  ledger stay in the project worktree's plan workspace; only the code lives in the
+  ledger stay in the project worktree's plan workspace (pass the report file as
+  `rex-agent spawn --report <file>`); only the code lives in the
   issue worktree.
 - The task reviewer, the review package and any fix round use the same worktree.
 - Two implementers never share a worktree. One issue, one implementer.
