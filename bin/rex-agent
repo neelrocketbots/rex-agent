@@ -11,7 +11,9 @@
 #                                   not under /tmp, parent must exist) instead of <task>/report.md
 #                                   lean (default): the pane starts without skills, slash commands
 #                                   or MCP servers; --full loads them for this spawn
-#   rex-agent wait   NAME [--timeout SECONDS] [--start-timeout SECONDS] [--rearm]
+#   rex-agent wait   NAME [--timeout SECONDS] [--start-timeout SECONDS] [--rearm] [--head N]
+#                                   --head N: print only the report's first N lines and the
+#                                   path of the rest (0: status only)
 #                                   each wait reports the next event; --rearm skips
 #                                   events that have already happened
 #   rex-agent answer NAME TEXT      type TEXT into the pane and press Enter; the task's
@@ -22,7 +24,8 @@
 #   rex-agent summary               the settings and open tasks as the person sees them
 #   rex-agent list
 #   rex-agent close  NAME [--keep]  close the pane and delete the task's folder (read or relay
-#                                   the report first); --keep leaves the folder
+#                                   the report first); --keep leaves the folder; exit 1 when
+#                                   this project has no such task
 #   rex-agent clean [--dry-run]     delete the folders of tasks whose pane is gone or whose
 #                                   session ended; tasks with an open pane stay
 #   rex-agent config path | get KEY | set KEY VALUE | show --json
@@ -342,6 +345,7 @@ spawn)
   [ -n "$model" ] || die "--model is required (haiku, sonnet, opus or a full model id)"
   [ -f "$brief" ] || die "--brief must name an existing file"
   [ -d "$cwd" ] || die "--cwd is not a directory: $cwd"
+  cwd="$(cd "$cwd" && pwd -P)"
   if [ -n "$report" ]; then
     case "$report" in /*) ;; *) die "--report must be an absolute path: $report";; esac
     case "$report" in *"'"*|*'"'*) die "--report may not hold quote characters";; esac
@@ -415,13 +419,21 @@ spawn)
 
 wait)
   task="${1:-}"; need_task "$task"; shift
-  timeout=3600; start_timeout=45; rearm=0; events=""
+  timeout=3600; start_timeout=45; rearm=0; events=""; head=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --timeout) timeout="$2"; shift 2;; --start-timeout) start_timeout="$2"; shift 2;;
-      --rearm) rearm=1; shift;; *) die "unknown option: $1";;
+      --rearm) rearm=1; shift;; --head) head="${2:-}"; shift 2;; *) die "unknown option: $1";;
     esac
   done
+  case "$head" in *[!0-9]*) die "--head takes a number of lines";; esac
+  # the report, or with --head N only its first N lines and where the rest is
+  show_report() {
+    if [ -z "$head" ]; then cat "$rpt"; return; fi
+    n="$(wc -l < "$rpt" | tr -d ' ')"
+    if [ "$head" -gt 0 ]; then sed -n "1,${head}p" "$rpt"; fi
+    if [ "$n" -gt "$head" ]; then echo "… $((n - head)) more lines in $rpt"; fi
+  }
   dir="$root/$task"; block="$(cat "$dir/block" 2>/dev/null || true)"
   [ -n "$block" ] || die "task $task has no recorded pane"
   events="$dir/events"; rpt="$(report_of "$dir")"
@@ -436,7 +448,7 @@ wait)
     [ -n "$hit" ] && break
     if [ $((i % 5)) -eq 0 ] && ! pane_alive "$block"; then
       echo "status: pane-gone"; echo "block: $block"
-      if report_ready "$dir"; then echo "--- report"; cat "$rpt"; fi
+      if report_ready "$dir"; then echo "--- report"; show_report; fi
       exit 4
     fi
     if [ "$(count)" -eq 0 ] && [ $(( $(date +%s) - spawned )) -ge "$start_timeout" ]; then
@@ -452,7 +464,7 @@ wait)
   case "${hit##* }" in
     stop)
       if report_ready "$dir"; then
-        echo "status: report"; echo "block: $block"; echo "---"; cat "$rpt"
+        echo "status: report"; echo "block: $block"; echo "---"; show_report
       else
         echo "status: stopped-without-report"; echo "block: $block"; echo "--- last lines of the pane"
         tail_pane "$block"; exit 2
@@ -462,7 +474,7 @@ wait)
       tail_pane "$block"; exit 2;;
     end)
       echo "status: session-ended"; echo "block: $block"
-      if report_ready "$dir"; then echo "--- report"; cat "$rpt"; fi
+      if report_ready "$dir"; then echo "--- report"; show_report; fi
       exit 4;;
   esac
   ;;
@@ -517,6 +529,16 @@ summary)
   echo "worktrees $(cfg_get worktrees) · parallel $(cfg_get parallel) · afterReview $(cfg_get afterReview) · lean $(cfg_get lean) · task files in $tdir"
   echo
   rows=""; finished=0; w=4
+  # colour only for a terminal: text shown by Claude cannot carry it
+  color=0; if [ "${REX_AGENT_COLOR:-}" = always ] || { [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${REX_AGENT_COLOR:-}" != never ]; }; then color=1; fi
+  paint() {  # STATE TEXT
+    if [ "$color" = 0 ]; then printf '%s' "$2"; return; fi
+    case "$1" in
+      report|working) printf '\033[32m%s\033[0m' "$2";;
+      needs-you) printf '\033[33m%s\033[0m' "$2";;
+      *) printf '\033[2m%s\033[0m' "$2";;
+    esac
+  }
   if [ -d "$root" ]; then
     for d in "$root"/*/; do
       [ -f "$d/brief.md" ] || continue
@@ -535,7 +557,7 @@ summary)
     echo "No panes open."
   else
     printf '%-*s  %-9s  %s\n' "$w" Task State Pane
-    printf '%s' "$rows" | while read -r nm st bl; do printf '%-*s  %-9s  %s\n' "$w" "$nm" "$st" "$bl"; done
+    printf '%s' "$rows" | while read -r nm st bl; do printf '%-*s  %s  %s\n' "$w" "$nm" "$(paint "$st" "$(printf '%-9s' "$st")")" "$bl"; done
   fi
   [ "$finished" = 0 ] || { echo; echo "Run rex-agent clean to remove finished tasks."; }
   echo
@@ -560,7 +582,13 @@ close)
     esac
   done
   valid_task "$task" || die "task name may hold only letters, digits, . _ - (and not . or ..)"
-  if [ ! -d "$root/$task" ]; then echo "no such task: $task (nothing to close)"; exit 0; fi
+  if [ ! -d "$root/$task" ]; then
+    echo "rex-agent: no task $task in this project ($root); nothing was closed" >&2
+    for other in "$(dirname "$root")"/*/"$task"; do
+      [ -f "$other/brief.md" ] && [ "$other" != "$root/$task" ] && echo "  a task of that name exists in $(dirname "$other"): run close from the folder it was spawned in" >&2
+    done
+    exit 1
+  fi
   block="$(cat "$root/$task/block" 2>/dev/null || true)"
   [ -n "$block" ] || die "task $task has no recorded pane"
   if pane_alive "$block"; then rex block close "$block" && echo "closed $block"; else echo "already closed: $block"; fi

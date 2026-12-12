@@ -19,8 +19,8 @@ check "close closed the pane" grep -q 'block close block:stub-1' "$REX_STUB_LOG"
 mk c2 block:stub-1
 check_exit "close --keep exits 0" 0 "$CLI" close c2 --keep
 check "close --keep leaves the folder" test -f "$t/c2/report.md"
-check_exit "close of a task that is gone exits 0" 0 "$CLI" close c1
-check "close of a gone task says so" grep -qi 'no such task\|nothing to close' <<<"$("$CLI" close c1 2>&1)"
+check_exit "close of a task this project does not have exits 1" 1 "$CLI" close c1
+check "close of a gone task says so" grep -q 'no task c1 in this project' <<<"$("$CLI" close c1 2>&1)"
 check_eq "close of a gone task is one line" 1 "$("$CLI" close c1 2>&1 | wc -l | tr -d ' ')"
 
 # close only ever deletes <root>/<NAME>
@@ -67,3 +67,25 @@ echo b > "$TEST_DIR/b.md"
 PATH="$spawn_bin:$PATH" REX_BLOCK=block:stub-1 "$CLI" spawn --task reuse --model haiku --brief "$TEST_DIR/b.md" --no-trust-check >/dev/null 2>&1
 check "spawn reuse clears report.prev.md" test ! -e "$t/reuse/report.prev.md"
 check "spawn reuse clears report.md" test ! -e "$t/reuse/report.md"
+
+# close from the wrong project says where the task is
+mkdir -p "$(dirname "$t")/elsewhere/c9"; echo b > "$(dirname "$t")/elsewhere/c9/brief.md"
+check "close: names the project that has the task" grep -q "exists in $(dirname "$t")/elsewhere" <<<"$("$CLI" close c9 2>&1)"
+check "close: the other project's task is untouched" test -f "$(dirname "$t")/elsewhere/c9/brief.md"
+rm -rf "$(dirname "$t")/elsewhere"
+
+# wait --head N prints only the first N lines of the report and where the rest is
+mkdir -p "$t/hd"; echo b > "$t/hd/brief.md"; echo block:stub-1 > "$t/hd/block"; date +%s > "$t/hd/spawned"
+printf 'T start\nT stop\n' > "$t/hd/events"; printf 'Status: DONE\nline 2\nline 3\nline 4\n' > "$t/hd/report.md"
+out="$("$CLI" wait hd --head 1 --timeout 5 2>&1)"
+check "wait --head 1: status line" grep -qx 'status: report' <<<"$out"
+check "wait --head 1: first report line" grep -qx 'Status: DONE' <<<"$out"
+check "wait --head 1: rest is left out" bash -c '! grep -q "line 2" <<<"$1"' _ "$out"
+check "wait --head 1: says where the rest is" grep -qF "… 3 more lines in $t/hd/report.md" <<<"$out"
+rm -f "$t/hd/seen"; out="$("$CLI" wait hd --head 0 --timeout 5 2>&1)"
+check "wait --head 0: no report text" bash -c '! grep -q "Status: DONE" <<<"$1"' _ "$out"
+rm -f "$t/hd/seen"; out="$("$CLI" wait hd --timeout 5 2>&1)"
+check "wait without --head: whole report" grep -qx 'line 4' <<<"$out"
+rm -f "$t/hd/seen"; out="$("$CLI" wait hd --head 9 --timeout 5 2>&1)"
+check "wait --head past the end: no 'more lines' note" bash -c '! grep -q "more lines" <<<"$1"' _ "$out"
+check_exit "wait --head x is a usage error" 64 "$CLI" wait hd --head x

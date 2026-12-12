@@ -48,7 +48,9 @@ When a pane subagent asks something, the question comes back to your main sessio
 
 "In a pane" or "natively" in a request overrides the mode for that request.
 
-![Status output](docs/images/status.png)
+![rex-agent summary in a terminal](docs/images/status.png)
+
+`/rex-agent:rex-agent` shows the same block inside Claude, without the colours.
 
 ## Project runs
 
