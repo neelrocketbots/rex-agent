@@ -90,6 +90,21 @@ keep one `wait` per pane running.
 Update the ledger each time a task changes state. With several in flight it is the
 only reliable record of which issue is where.
 
+### The task table
+
+Show this table when the run starts and again each time a task changes state,
+followed by one line per change:
+
+    Task  Issue    Depends on  Base branch               State
+    1     SHOP-41  -           flight/checkout-redesign  review clean
+    2     SHOP-42  -           flight/checkout-redesign  fix round 1
+    3     SHOP-43  Task 1      SHOP-41                   implementing
+
+State is one of: waiting, implementing, in review, fix round N, review clean,
+PR opened. A change line names the issue, what happened, the model and the pane, for
+example "SHOP-43 started in its own worktree, branched from SHOP-41 (haiku: the task
+is fully specified)."
+
 ## 5. When a task's review is clean
 
 Close its panes, leave its worktree, and act on `afterReview`:

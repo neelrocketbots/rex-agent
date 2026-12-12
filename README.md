@@ -81,6 +81,7 @@ Claude drives the `rex-agent` CLI for you; `rex-agent help` lists every command.
 | Command | What it does |
 | --- | --- |
 | `rex-agent list` | Tasks in the current project and their state |
+| `rex-agent summary` | The settings and open tasks, as `/rex-agent:rex-agent status` shows them |
 | `rex-agent close NAME` | Close a task's pane and delete its files (`--keep` keeps them) |
 | `rex-agent clean` | Delete the files of tasks whose pane is gone |
 | `rex-agent trust DIR` | Mark a folder trusted, so a pane started there does not stop at Claude Code's trust prompt |

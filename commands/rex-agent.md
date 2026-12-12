@@ -10,7 +10,7 @@ Choose the case by the first word of the arguments.
 
 ## Nothing, or `status`
 
-Run `CLI config show --json` and `CLI list`. Tell the person the mode and where it comes from (default, file or env) in one sentence, the other five settings (including `lean`) in one line, and the open panes (or that there are none). If `list` shows tasks that are `ended` or `pane-gone`, mention that `CLI clean` deletes their task folders (`CLI clean --dry-run` shows which).
+Run `CLI summary` and show its output to the person exactly as printed, in a code block, with nothing added before or after.
 
 ## `auto`, `always` or `off`
 

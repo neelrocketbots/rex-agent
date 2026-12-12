@@ -68,6 +68,19 @@ by Claude Code: a session there would sit on the trust prompt. Tell the person t
 folder and the fix the message names (`rex-agent trust <folder>`, which they should
 ask for, or starting `claude` there once). Do not run `trust` on your own judgement.
 
+## What to say
+
+Use these formats word for word, filling only the bracketed parts.
+
+- When spawning:
+
+      Running it in a pane so you can watch (<model>: <one-line reason>). Pane: <block id>
+
+- When a subagent asks something: the line `The subagent has a question for you:`,
+  then the question as a blockquote, and nothing else in that reply. After the person
+  answers, forward it and wait again.
+- When it reports: one line with the status and the task name, then the report.
+
 ## When it asks something
 
 The subagent's question is only visible in its pane, so the person will not see it
