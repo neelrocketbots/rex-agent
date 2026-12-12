@@ -237,3 +237,28 @@ model call in the shell tests; the smoke test covers the live path.
 - Setup finds the old rule by its heading, "Subagents in Rex panes", in the CLAUDE.md
   of every `~/.claude*` directory, de-duplicated by real path.
 - The rule is re-injected on clear and compact, on purpose.
+
+## Revision 2026-12-12: one command, no skills
+
+Decided by the person after the first build: skills that trigger on the model's own
+judgement are the least predictable part, so there are none.
+
+- **One slash command, `/rex-agent`**, with sub-actions:
+  - no argument or `status`: the mode, where it came from, and the open panes;
+  - `auto`, `always`, `off`: switch the mode;
+  - `setup`: checks, options, migration of the old install, smoke test;
+  - `run <plan>`: a project run of that plan (issue worktrees, panes, reviews, and
+    draft PRs when configured);
+  - anything else is taken as a task to run in a pane subagent.
+- **The instructions live in the CLI.** `rex-agent guide` prints how to run and
+  supervise a pane subagent; `rex-agent guide project` prints how a project run
+  works. The text ships in `guide/panes.md` and `guide/project.md`, so it cannot
+  drift from the CLI it describes. The command and the session-start note both
+  point at it.
+- **The session-start note stays** (unless the mode is `off`), now saying "run
+  `<cli> guide` and follow it" in place of naming a skill.
+- `skills/`, `commands/setup.md`, `commands/mode.md` and the skill-creator eval
+  cases are removed. With no skill descriptions there is nothing for skill-creator
+  to tune; the guide is checked by a live rehearsal instead.
+- Open: whether a plugin command file named `rex-agent.md` is typed as `/rex-agent`
+  or `/rex-agent:rex-agent`. Verify at install.
