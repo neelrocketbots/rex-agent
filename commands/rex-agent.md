@@ -30,7 +30,7 @@ Set up the rex-agent plugin. Follow these steps in order.
 
    Then ask in plain text where task files go: they live in `<dir>/<project>/<task>`, outside the repositories, and `dir` defaults to `~/.rex-agent`. Offer the current `dir` as the default, or another absolute base folder. Write each answer with `CLI config set KEY VALUE` (keys: `mode`, `worktrees`, `parallel`, `afterReview`, `dir`).
 
-3. If `legacy` in the doctor output lists anything, show the change before you ask. Read each listed CLAUDE.md and print, per file, its path and the exact "Subagents in Rex panes" paragraph that would be removed (that paragraph only, as it stands in the file). Print the exact path of every skill folder and of the `binLink` symlink that would be removed. Then ask once, as a single yes/no question, whether to apply all of it. Only on yes:
+3. If `legacy` in the doctor output lists anything (a CLAUDE.md is listed only when its paragraph names the old skill and never mentions the plugin), show the change before you ask. Read each listed CLAUDE.md and print, per file, its path and the exact "Subagents in Rex panes" paragraph that would be removed (that paragraph only, as it stands in the file). Print the exact path of every skill folder and of the `binLink` symlink that would be removed. Then ask once, as a single yes/no question, whether to apply all of it. Only on yes:
    - delete that paragraph from each listed CLAUDE.md with Edit;
    - remove each listed skill folder;
    - remove the `binLink` symlink.

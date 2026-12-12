@@ -171,12 +171,20 @@ real_path() {  # follow symlinks (files or folders) to a physical path; bash 3.2
   done
   if [ -d "$p" ]; then (cd "$p" && pwd -P); else echo "$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")"; fi
 }
+# True when FILE has a "Subagents in Rex panes" paragraph (marker to next blank line)
+# from the old hand-made install: it names the skill and never says "plugin".
+legacy_para() {
+  awk '/Subagents in Rex panes/ { on = 1 }
+    on && /^[[:space:]]*$/ { exit }
+    on { para = para "\n" $0 }
+    END { if (para ~ /skills\/rex-agent|`rex-agent` skill/ && para !~ /plugin/) exit 0; exit 1 }' "$1" 2>/dev/null
+}
 legacy_list() {  # KIND: claudeMd | skill. One path per line, de-duplicated by real path.
   local kind="$1" p r seen=""
   for p in "$HOME"/.claude*/CLAUDE.md "$HOME"/.claude*/skills/rex-agent; do
     [ -e "$p" ] || continue
     case "$kind:$p" in
-      claudeMd:*/CLAUDE.md) grep -q 'Subagents in Rex panes' "$p" 2>/dev/null || continue;;
+      claudeMd:*/CLAUDE.md) legacy_para "$p" || continue;;
       skill:*/skills/rex-agent) [ -d "$p" ] || continue;;
       *) continue;;
     esac
