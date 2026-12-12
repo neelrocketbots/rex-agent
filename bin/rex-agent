@@ -4,7 +4,8 @@
 #
 #   rex-agent spawn --task NAME --model TIER --brief FILE [--cwd DIR]
 #                   [--split below|right|above|left] [--ratio PCT] [--block BLOCK]
-#                   [--wait] [-- EXTRA CLAUDE ARGS]
+#                   [--wait] [--no-trust-check] [-- EXTRA CLAUDE ARGS]
+#                                   exit 6: the folder is not trusted by Claude Code
 #   rex-agent wait   NAME [--timeout SECONDS] [--start-timeout SECONDS] [--rearm]
 #                                   each wait reports the next event; --rearm skips
 #                                   events that have already happened
@@ -17,6 +18,9 @@
 #   rex-agent doctor [--json]       check dependencies, config and leftovers of the old setup
 #   rex-agent worktree ISSUE --base BRANCH [--repo PATH] [--json]
 #                                   print the path of ISSUE's worktree, creating it if needed
+#   rex-agent trusted DIR           is DIR (or a parent) trusted by Claude Code? exit 0 trusted,
+#                                   1 not trusted, 3 unknown (no readable state file)
+#   rex-agent trust DIR             mark DIR trusted in Claude Code's state file
 #   rex-agent version
 #
 # Settings live in ${XDG_CONFIG_HOME:-~/.config}/rex-agent/config.json:
@@ -144,6 +148,23 @@ $r"
     echo "$p"
   done
 }
+# ---- trust ------------------------------------------------------------
+trust_file() { echo "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"; }
+trust_state() {  # DIR (exists): print "trusted (PATH)" | "not trusted" | "unknown"; exit status 0 | 1 | 3
+  local f p; f="$(trust_file)"
+  if ! command -v jq >/dev/null 2>&1 || [ ! -r "$f" ] || ! jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
+    echo unknown; return 3
+  fi
+  p="$(cd "$1" && pwd -P)"
+  while :; do
+    if [ "$(jq -r --arg p "$p" 'try (.projects[$p].hasTrustDialogAccepted == true) catch false' "$f")" = true ]; then
+      echo "trusted ($p)"; return 0
+    fi
+    [ "$p" = / ] && break
+    p="$(dirname "$p")"
+  done
+  echo "not trusted"; return 1
+}
 have() { command -v "$1" >/dev/null 2>&1 && echo true || echo false; }
 jstr() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
 jlist() {  # newline-separated paths -> JSON array; no jq needed
@@ -165,6 +186,9 @@ cmd_doctor() {  # built with printf, not jq: doctor must work, and report jq fal
     "$(jstr "$VERSION")" "$(have rex)" "$(have jq)" "$(have claude)" "$(have wt)" "$(have gh)" \
     "$([ -n "${REX_BLOCK:-}" ] && echo true || echo false)"
   printf '"config":{"path":%s,"exists":%s},' "$(jstr "$cfg")" "$exists"
+  local ts tc=null; ts="$(trust_state "$PWD" 2>/dev/null)" || true
+  case "$ts" in trusted*) tc=true;; "not trusted") tc=false;; esac
+  printf '"trust":{"file":%s,"cwd":%s},' "$(jstr "$(trust_file)")" "$tc"
   printf '"legacy":{"claudeMd":%s,"skill":%s,"binLink":%s}}\n' \
     "$(jlist "$(legacy_list claudeMd)")" "$(jlist "$(legacy_list skill)")" "$link"
 }
@@ -195,13 +219,14 @@ cmd="${1:-}"; [ $# -gt 0 ] && shift
 
 case "$cmd" in
 spawn)
-  task=""; model=""; brief=""; cwd="$PWD"; split="below"; ratio=""; block="${REX_BLOCK:-}"; dowait=0; extra=()
+  task=""; model=""; brief=""; cwd="$PWD"; split="below"; ratio=""; block="${REX_BLOCK:-}"; dowait=0; trustcheck=1; extra=()
   while [ $# -gt 0 ]; do
     case "$1" in
       --task) task="$2"; shift 2;;   --model) model="$2"; shift 2;;
       --brief) brief="$2"; shift 2;; --cwd) cwd="$2"; shift 2;;
       --split) split="$2"; shift 2;; --ratio) ratio="$2"; shift 2;;
       --block) block="$2"; shift 2;; --wait) dowait=1; shift;;
+      --no-trust-check) trustcheck=0; shift;;
       --) shift; extra=("$@"); break;;
       *) die "unknown option: $1";;
     esac
@@ -218,6 +243,13 @@ spawn)
   case "$root" in *"'"*|*'"'*) die "task folder path may not hold quotes: $root";; esac
   command -v jq >/dev/null || die "jq is required"
   command -v claude >/dev/null || die "claude is not on PATH"
+  if [ "$trustcheck" = 1 ]; then
+    rc=0; trust_state "$cwd" >/dev/null || rc=$?
+    if [ "$rc" = 1 ]; then
+      echo "rex-agent: $(cd "$cwd" && pwd -P) is not trusted by Claude Code (see $(trust_file)); run: rex-agent trust $cwd (or start claude there once), or pass --no-trust-check" >&2
+      exit 6
+    fi
+  fi
 
   dir="$root/$task"
   if [ -f "$dir/block" ] && pane_alive "$(cat "$dir/block")"; then
@@ -361,6 +393,27 @@ close)
   task="${1:-}"; need_task "$task"; block="$(cat "$root/$task/block" 2>/dev/null || true)"
   [ -n "$block" ] || die "task $task has no recorded pane"
   if pane_alive "$block"; then rex block close "$block" && echo "closed $block"; else echo "already closed: $block"; fi
+  ;;
+
+trusted|trust)
+  tdir="${1:-}"; [ -n "$tdir" ] || die "usage: rex-agent $cmd DIR"
+  [ -d "$tdir" ] || die "not a directory: $tdir"
+  if [ "$cmd" = trusted ]; then
+    rc=0; trust_state "$tdir" || rc=$?
+    exit "$rc"
+  fi
+  tf="$(trust_file)"
+  command -v jq >/dev/null || { echo "rex-agent: jq is required" >&2; exit 1; }
+  [ -f "$tf" ] || { echo "rex-agent: $tf does not exist; start claude once first" >&2; exit 1; }
+  jq -e 'type == "object"' "$tf" >/dev/null 2>&1 || { echo "rex-agent: $tf is not valid JSON; left untouched" >&2; exit 1; }
+  tp="$(cd "$tdir" && pwd -P)"
+  tmp="$(mktemp "$tf.XXXXXX")" || { echo "rex-agent: cannot write beside $tf" >&2; exit 1; }
+  if jq --arg p "$tp" '.projects = ((.projects // {}) | .[$p] = ((.[$p] // {}) + {hasTrustDialogAccepted: true}))' "$tf" > "$tmp" \
+     && chmod 600 "$tmp" && mv "$tmp" "$tf"; then
+    echo "trusted $tdir in $tf"
+  else
+    rm -f "$tmp"; echo "rex-agent: could not update $tf" >&2; exit 1
+  fi
   ;;
 
 worktree)

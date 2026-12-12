@@ -57,6 +57,8 @@ Run `bin/rex-agent help` for the full usage.
 | `list` | List tasks |
 | `close NAME` | Close the pane |
 | `config path\|get\|set\|show` | Read and write settings |
+| `trusted DIR` | Is DIR (or a parent) trusted by Claude Code? Exit 0 yes, 1 no, 3 unknown |
+| `trust DIR` | Mark DIR trusted in Claude Code's state file |
 | `doctor [--json]` | Check dependencies, config and leftovers of the old setup |
 | `version` | Print the version |
 
@@ -69,6 +71,10 @@ Run `bin/rex-agent help` for the full usage.
 | 3 | Timed out, still working |
 | 4 | The session ended or the pane is gone |
 | 5 | The session never started (trust prompt, login, bad flag) |
+
+## Trust prompt
+
+A pane started in a folder Claude Code does not trust stops at the trust prompt. `spawn` checks first: it reads `$CLAUDE_CONFIG_DIR/.claude.json` (else `~/.claude.json`) and, when the pane's folder and its parents are not trusted, exits 6 without opening a pane. Fix it with `rex-agent trust DIR` or by starting `claude` in that folder once. If the state file is missing or unreadable the check is skipped; `--no-trust-check` skips it too. `doctor --json` reports the result for the current folder as `trust.cwd`.
 
 ## Project runs
 
