@@ -20,7 +20,11 @@ check "default: absolute CLI path" grep -qF "CLI: $REPO_ROOT/bin/rex-agent" <<<"
 check "default: project line" grep -q 'project-run' <<<"$c"
 
 "$CLI" config set worktrees off >/dev/null 2>&1
-check "worktrees off: no project line" bash -c '! grep -q project-run <<<"$1"' _ "$(ctx "$(bash "$HOOK")")"
+out="$(bash "$HOOK")"
+check "worktrees off: output is not empty" test -n "$out"
+check "worktrees off: valid json" jq -e . <<<"$out"
+check "worktrees off: context is not empty" test -n "$(ctx "$out")"
+check "worktrees off: no project line" bash -c '! grep -q project-run <<<"$1"' _ "$(ctx "$out")"
 "$CLI" config set worktrees on >/dev/null 2>&1
 
 "$CLI" config set mode always >/dev/null 2>&1

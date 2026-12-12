@@ -49,6 +49,24 @@ check "trust: valid JSON" jq -e . "$STATE"
 check_eq "trust: mode 600" 600 "$(stat -f %Lp "$STATE" 2>/dev/null || stat -c %a "$STATE")"
 check "trust: no temp file left" test -z "$(ls -A "$HOME" | grep -v '^\.claude\.json$' | grep -v '^\.config$')"
 
+# a symlinked state file stays a symlink; the real file is the one rewritten
+REAL="$P/real-state.json"
+cat > "$REAL" <<EOF
+{"numStartups": 9, "projects": {}}
+EOF
+chmod 644 "$REAL"
+rm -f "$STATE"; ln -s "$REAL" "$STATE"
+"$CLI" trust "$P/proj" > "$TEST_DIR/out" 2>&1; rc=$?
+check_eq "symlinked state: exit 0" 0 "$rc"
+check "symlinked state: still a symlink" test -L "$STATE"
+check_eq "symlinked state: same target" "$REAL" "$(readlink "$STATE")"
+check_eq "symlinked state: real file rewritten" true "$(jq --arg p "$P/proj" '.projects[$p].hasTrustDialogAccepted' "$REAL")"
+check_eq "symlinked state: key kept" 9 "$(jq -r .numStartups "$REAL")"
+check_exit "symlinked state: then trusted" 0 "$CLI" trusted "$P/proj"
+check "symlinked state: no temp file beside the real file" test "$(ls "$P" | grep -c '^real-state.json\.')" = 0
+check "symlinked state: no temp file beside the link" test "$(ls -A "$HOME" | grep -c '^\.claude\.json\.')" = 0
+rm -f "$STATE" "$REAL"
+
 # trust failures
 rm -f "$STATE"
 check_exit "trust: no state file exits 1" 1 "$CLI" trust "$P/proj"

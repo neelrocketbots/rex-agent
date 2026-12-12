@@ -7,10 +7,10 @@ mkrepo() {  # fresh repo with one commit on main; prints its path
   local r="$TEST_DIR/$1"
   mkdir -p "$r"
   git -C "$r" init -q -b main
-  git -C "$r" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m init
+  git -C "$r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
   echo "$r"
 }
-commit_in() { git -C "$1" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m more; }
+commit_in() { git -C "$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m more; }
 
 export WT_STUB_LOG="$TEST_DIR/wt.log"; : > "$WT_STUB_LOG"
 export WT_STUB_PATH="$TEST_DIR/stub-wt-path"
@@ -30,6 +30,21 @@ check_eq "fallback: via git" git "$(echo "$out" | jq -r .via)"
 check "fallback: folder exists" test -d "$r/.worktrees/X-1"
 check_eq "fallback: on branch X-1" X-1 "$(git -C "$r/.worktrees/X-1" rev-parse --abbrev-ref HEAD)"
 check "fallback: warns on stderr" bash -c "WT_STUB_EXIT=1 '$CLI' worktree X-9 --base main --repo '$r' 2>&1 >/dev/null | grep -q ."
+
+# wt exits 0 but prints no path -> git
+r="$(mkrepo r2b)"
+out="$(WT_STUB_NOPATH=1 "$CLI" worktree X-1 --base main --repo "$r" --json 2>/dev/null)"
+check_eq "wt without path: via git" git "$(echo "$out" | jq -r .via)"
+check "wt without path: git worktree exists" test -d "$r/.worktrees/X-1"
+check "wt without path: warns on stderr" bash -c "WT_STUB_NOPATH=1 '$CLI' worktree X-8 --base main --repo '$r' 2>&1 >/dev/null | grep -q ."
+
+# created is always a boolean, even when wt omits it
+cat > "$TEST_DIR/wt-nocreated" <<'EOF'
+#!/bin/bash
+echo '{"path":"/x/y","branch":"b","base":"main"}'
+EOF
+mkdir -p "$TEST_DIR/wtbin"; cp "$TEST_DIR/wt-nocreated" "$TEST_DIR/wtbin/wt"; chmod +x "$TEST_DIR/wtbin/wt"
+check_eq "wt: created defaults to false" false "$(PATH="$TEST_DIR/wtbin:$PATH" "$CLI" worktree X-1 --base main --repo "$r" --json 2>/dev/null | jq -c .created)"
 
 # NO_WT
 export REX_AGENT_NO_WT=1
@@ -62,6 +77,8 @@ r="$(mkrepo r6)"
 check_exit "issue a/b" 64 "$CLI" worktree a/b --base main --repo "$r"
 check_exit "issue with space" 64 "$CLI" worktree "a b" --base main --repo "$r"
 check_exit "issue -x" 64 "$CLI" worktree -x --base main --repo "$r"
+check_exit "base starting with -" 64 "$CLI" worktree X-1 --base --orphan --repo "$r"
+check_exit "base -x" 64 "$CLI" worktree X-1 --base -x --repo "$r"
 check_exit "missing --base" 64 "$CLI" worktree X-1 --repo "$r"
 check "nothing created on usage errors" test ! -e "$r/.worktrees"
 

@@ -32,12 +32,57 @@ check_exit "unknown key get" 64 "$CLI" config get nope
 check_exit "dir under /tmp" 64 "$CLI" config set dir /tmp/x
 check_exit "dir under /private/tmp" 64 "$CLI" config set dir /private/tmp/x
 
+check_exit "dir exactly /tmp" 64 "$CLI" config set dir /tmp
+check_exit "dir exactly /private/tmp" 64 "$CLI" config set dir /private/tmp
+check_exit "dir with doubled slash" 64 "$CLI" config set dir //tmp/x
+check_exit "dir with .. into /tmp" 64 "$CLI" config set dir /var/../tmp/x
+check_exit "dir with . and .. into /private/tmp" 64 "$CLI" config set dir /a/./b/../../private/tmp/x
+check_exit "dir relative" 64 "$CLI" config set dir rel/x
+check_exit "dir with single quote" 64 "$CLI" config set dir "/a/b'c"
+check_exit "dir with double quote" 64 "$CLI" config set dir '/a/b"c'
+check_exit "dir named like /tmp but not under it" 0 "$CLI" config set dir "$TEST_DIR/tmpfoo/x"
+"$CLI" config set dir "$HOME/.local/state/rex-agent/tasks" >/dev/null 2>&1
+
 mkdir -p "$(dirname "$cfg")"
 echo "not json" > "$cfg"
 check_eq "garbage file falls back to default" auto "$("$CLI" config get mode 2>&1)"
 "$CLI" config set mode off >/dev/null 2>&1
 check "set over garbage leaves valid json" jq -e . "$cfg"
 rm -f "$cfg"
+
+# invalid values from the file or the env fall back to the default, with a warning, and never abort
+mkdir -p "$(dirname "$cfg")"
+echo '{"parallel":"abc","mode":"sometimes","worktrees":"maybe"}' > "$cfg"
+check_eq "bad parallel in file: default" 3 "$("$CLI" config get parallel 2>/dev/null)"
+check "bad parallel in file: warns on stderr" bash -c "'$CLI' config get parallel 2>&1 >/dev/null | grep -q 'parallel'"
+check_eq "bad parallel in file: one-line warning" 1 "$("$CLI" config get parallel 2>&1 >/dev/null | wc -l | tr -d ' ')"
+check_exit "show --json with bad file values exits 0" 0 "$CLI" config show --json
+check_eq "show --json: bad parallel is the default" 3 "$("$CLI" config show --json 2>/dev/null | jq .parallel.value)"
+check_eq "show --json: bad parallel source is default" default "$("$CLI" config show --json 2>/dev/null | jq -r .parallel.source)"
+check_eq "show --json: bad worktrees is the default" on "$("$CLI" config show --json 2>/dev/null | jq -r .worktrees.value)"
+check_eq "show --json: still five keys" 5 "$("$CLI" config show --json 2>/dev/null | jq length)"
+echo '{"parallel":2}' > "$cfg"
+check_eq "good file value still wins" 2 "$("$CLI" config get parallel 2>&1)"
+rm -f "$cfg"
+check_eq "REX_AGENT_MODE=banana: default" auto "$(REX_AGENT_MODE=banana "$CLI" config get mode 2>/dev/null)"
+check "REX_AGENT_MODE=banana: warns" bash -c "REX_AGENT_MODE=banana '$CLI' config get mode 2>&1 >/dev/null | grep -q banana"
+check_exit "REX_AGENT_MODE=banana: show --json exits 0" 0 env REX_AGENT_MODE=banana "$CLI" config show --json
+check_eq "REX_AGENT_MODE=banana: source default" default "$(REX_AGENT_MODE=banana "$CLI" config show --json 2>/dev/null | jq -r .mode.source)"
+check_eq "REX_AGENT_DIR=relative: default dir" "$HOME/.local/state/rex-agent/tasks" "$(REX_AGENT_DIR=rel "$CLI" config get dir 2>/dev/null)"
+
+# cfg_set leaves no temp file when jq fails
+realjq="$(command -v jq)"
+mkdir -p "$TEST_DIR/failjq"
+cat > "$TEST_DIR/failjq/jq" <<EOF
+#!/bin/bash
+[ "\$1" = -e ] && exec "$realjq" "\$@"
+echo partial
+exit 1
+EOF
+chmod +x "$TEST_DIR/failjq/jq"
+check_exit "config set fails when jq fails" 1 env PATH="$TEST_DIR/failjq:$PATH" "$CLI" config set mode off
+check "config set: no temp file after jq fails" test ! -e "$cfg.tmp"
+check "config set: no config file after jq fails" test ! -e "$cfg"
 
 check "doctor --json is valid json" bash -c "'$CLI' doctor --json | jq -e ."
 mkdir -p "$HOME/.claude" "$HOME/.claude2"
@@ -47,6 +92,13 @@ check_eq "doctor de-duplicates legacy CLAUDE.md" 1 "$("$CLI" doctor --json | jq 
 mkdir -p "$HOME/.claude/skills/rex-agent"
 check_eq "doctor finds legacy skill" 1 "$("$CLI" doctor --json | jq '.legacy.skill | length')"
 check_eq "doctor binLink null" null "$("$CLI" doctor --json | jq -c '.legacy.binLink')"
+mkdir -p "$HOME/.local/bin"
+ln -s "$REPO_ROOT/bin/rex-agent" "$HOME/.local/bin/rex-agent"
+check_eq "doctor: link to the plugin's own bin is not legacy" null "$("$CLI" doctor --json | jq -c '.legacy.binLink')"
+rm -f "$HOME/.local/bin/rex-agent"
+ln -s "$HOME/.claude/skills/rex-agent/bin/rex-agent" "$HOME/.local/bin/rex-agent"
+check_eq "doctor: link into skills/rex-agent is legacy" "$HOME/.local/bin/rex-agent" "$("$CLI" doctor --json | jq -r '.legacy.binLink')"
+rm -f "$HOME/.local/bin/rex-agent"
 
 check_exit "spawn rejects bad task name" 64 "$CLI" spawn --task 'bad name' --model haiku --brief "$brief"
 
@@ -63,3 +115,50 @@ nojq() { PATH="$nojq_bin" "$CLI" doctor --json; }
 check_exit "doctor without jq exits 0" 0 nojq
 check_eq "doctor without jq reports jq false" false "$(nojq 2>/dev/null | jq -r .jq)"
 check_eq "doctor without jq keeps shape" true "$(nojq 2>/dev/null | jq '(.config.path | type) == "string" and (.legacy.claudeMd | type) == "array" and (.legacy | has("binLink"))')"
+
+# no jq: the trust field is unknown, not an error, even when a state file says the folder is trusted
+here="$(pwd -P)"
+jq -n --arg p "$here" '{projects: {($p): {hasTrustDialogAccepted: true}}}' > "$HOME/.claude.json"
+check_eq "doctor without jq: trust.cwd is null" null "$(nojq 2>/dev/null | jq -c '.trust.cwd')"
+check_eq "doctor without jq: trust.file is a string" string "$(nojq 2>/dev/null | jq -r '.trust.file | type')"
+check_eq "doctor with jq: same folder is trusted" true "$("$CLI" doctor --json | jq -c '.trust.cwd')"
+rm -f "$HOME/.claude.json"
+
+# spawn refuses a task root under /tmp, relative or with quotes, before any mkdir.
+# This PATH has no claude, so even a broken check could not get as far as creating a folder;
+# the message tells a refusal by the check from the later "claude is not on PATH".
+spawn_bin="$TEST_DIR/spawn-bin"; mkdir -p "$spawn_bin"
+for tool in jq grep cat tail cut wc tr date dirname basename rex; do ln -sf "$(command -v $tool)" "$spawn_bin/$tool"; done
+spawn_in() {  # ROOT: run spawn with REX_AGENT_DIR=ROOT and no claude; stderr+stdout captured
+  REX_AGENT_DIR="$1" PATH="$spawn_bin" REX_BLOCK=block:stub-1 "$CLI" spawn --task rt --model haiku --brief "$brief" 2>&1
+}
+for bad in /tmp /private/tmp /tmp/x /private/tmp/x //tmp/x /tmp/ /var/../tmp/x /a/./b/../../private/tmp/x "$TEST_DIR/../../../../../../../../../../../../tmp/x"; do
+  out="$(spawn_in "$bad")"; rc=$?
+  check_eq "spawn refuses root $bad: exit 64" 64 "$rc"
+  check "spawn refuses root $bad: says /tmp" grep -q 'under /tmp' <<<"$out"
+done
+out="$(spawn_in rel/dir)"; check "spawn refuses a relative root" grep -q 'absolute' <<<"$out"
+out="$(spawn_in "$TEST_DIR/q'x")"; check "spawn refuses a quote in the root" grep -q 'quotes' <<<"$out"
+check "spawn refusals created nothing in the bench" test ! -e "$TEST_DIR/q'x" -a ! -e "$TEST_DIR/rel" -a ! -e "$TEST_DIR/tasks"
+out="$(spawn_in "$TEST_DIR/tmpfoo/tasks")"
+check "spawn accepts a root merely named like /tmp (stops at the missing claude)" grep -q 'claude is not on PATH' <<<"$out"
+
+# a fix round: answer moves report.md aside, so a stop without a new report is a question
+tasks="$TEST_DIR/fix-tasks"; fx="$tasks/fix"; mkdir -p "$fx"
+echo block:stub-1 > "$fx/block"; echo brief > "$fx/brief.md"
+printf 'T start\nT prompt\nT stop\n' > "$fx/events"; echo "round-1 report" > "$fx/report.md"
+export REX_AGENT_DIR="$tasks"
+check_exit "wait: round 1 report exits 0" 0 "$CLI" wait fix --timeout 5
+check_exit "answer: exits 0" 0 "$CLI" answer fix "Read findings.md and fix it as it says."
+check "answer: old report moved to report.prev.md" grep -q 'round-1 report' "$fx/report.prev.md"
+check "answer: no report.md left" test ! -e "$fx/report.md"
+printf 'T prompt\nT stop\n' >> "$fx/events"
+check_exit "wait: stop with no new report exits 2, not 0" 2 "$CLI" wait fix --timeout 5
+check "wait: it says stopped-without-report" bash -c "'$CLI' wait fix --rearm --timeout 1 >/dev/null 2>&1; echo 'T prompt' >> '$fx/events'; echo 'T stop' >> '$fx/events'; '$CLI' wait fix --timeout 5 | grep -q stopped-without-report"
+echo "round-2 report" > "$fx/report.md"
+printf 'T prompt\nT stop\n' >> "$fx/events"
+check_exit "wait: a new report exits 0" 0 "$CLI" wait fix --timeout 5
+"$CLI" answer fix "again" >/dev/null 2>&1
+check "answer: an older report.prev.md is overwritten" grep -q 'round-2 report' "$fx/report.prev.md"
+check "answer: send and Enter reached the pane" grep -q 'send-key -b block:stub-1 enter' "$REX_STUB_LOG"
+unset REX_AGENT_DIR

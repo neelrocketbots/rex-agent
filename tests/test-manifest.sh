@@ -17,5 +17,8 @@ for c in setup mode; do
   check_exit "commands/$c.md has no home path" 1 grep -q '/Users/' "$f"
 done
 
+check_eq "versions agree: plugin.json, marketplace.json and the CLI" "$(jq -r .version "$pj")" "$(jq -r '.plugins[0].version' "$mj")"
+check_eq "versions agree: the CLI prints the plugin.json version" "$(jq -r .version "$pj")" "$("$CLI" version)"
+
 check "LICENSE is Apache" grep -q 'Apache License' "$REPO_ROOT/LICENSE"
 check "README mentions setup command" grep -q '/rex-agent:setup' "$REPO_ROOT/README.md"

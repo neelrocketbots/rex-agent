@@ -9,7 +9,9 @@
 #   rex-agent wait   NAME [--timeout SECONDS] [--start-timeout SECONDS] [--rearm]
 #                                   each wait reports the next event; --rearm skips
 #                                   events that have already happened
-#   rex-agent answer NAME TEXT      type TEXT into the pane and press Enter
+#   rex-agent answer NAME TEXT      type TEXT into the pane and press Enter; the task's
+#                                   report.md is first moved to report.prev.md, so a stop
+#                                   with no new report.md reads as a question
 #   rex-agent pick   NAME N         choose option N in an open option picker
 #   rex-agent status NAME
 #   rex-agent list
@@ -63,27 +65,59 @@ cfg_file() {  # the value in the file; empty when the file is missing, not JSON 
   local f; f="$(cfg_path)"; [ -f "$f" ] || return 0
   jq -r --arg k "$1" 'if type == "object" and has($k) and .[$k] != null then .[$k] | tostring else empty end' "$f" 2>/dev/null || true
 }
-cfg_source() {
-  if [ -n "$(cfg_env "$1")" ]; then echo env
-  elif [ -n "$(cfg_file "$1")" ]; then echo file
-  else echo default; fi
+norm_path() {  # lexical clean-up of an absolute path: no doubled slashes, no . or .. segments
+  local p="$1" out="" seg IFS=/
+  set -f
+  for seg in $p; do
+    case "$seg" in
+      ""|.) ;;
+      ..) out="${out%/*}";;
+      *) out="$out/$seg";;
+    esac
+  done
+  set +f
+  echo "${out:-/}"
 }
-cfg_get() {
-  local v; v="$(cfg_env "$1")"
-  [ -n "$v" ] || v="$(cfg_file "$1")"
-  [ -n "$v" ] || v="$(cfg_default "$1")"
-  echo "$v"
+under_tmp() {  # is the (normalised) path /tmp, /private/tmp or inside them?
+  case "$(norm_path "$1")" in /tmp|/tmp/*|/private/tmp|/private/tmp/*) return 0;; *) return 1;; esac
+}
+dir_problem() {  # print why DIR cannot hold task folders and return 1; return 0 when it can
+  case "$1" in /*) ;; *) echo "dir must be an absolute path"; return 1;; esac
+  case "$1" in *"'"*|*'"'*) echo "dir may not hold quote characters"; return 1;; esac
+  if under_tmp "$1"; then echo "dir may not be under /tmp"; return 1; fi
+  return 0
+}
+cfg_problem() {  # print why VALUE is not allowed for KEY and return 1; return 0 when it is
+  case "$1" in
+    mode) case "$2" in auto|always|off) ;; *) echo "mode must be auto, always or off"; return 1;; esac;;
+    worktrees) case "$2" in on|off) ;; *) echo "worktrees must be on or off"; return 1;; esac;;
+    parallel) case "$2" in 1|2|3) ;; *) echo "parallel must be 1, 2 or 3"; return 1;; esac;;
+    afterReview) case "$2" in leave|draft-pr) ;; *) echo "afterReview must be leave or draft-pr"; return 1;; esac;;
+    dir) dir_problem "$2" || return 1;;
+  esac
+  return 0
 }
 cfg_check() {  # die unless VALUE is allowed for KEY
-  case "$1" in
-    mode) case "$2" in auto|always|off) ;; *) die "mode must be auto, always or off";; esac;;
-    worktrees) case "$2" in on|off) ;; *) die "worktrees must be on or off";; esac;;
-    parallel) case "$2" in 1|2|3) ;; *) die "parallel must be 1, 2 or 3";; esac;;
-    afterReview) case "$2" in leave|draft-pr) ;; *) die "afterReview must be leave or draft-pr";; esac;;
-    dir)
-      case "$2" in /*) ;; *) die "dir must be an absolute path";; esac
-      case "$2" in /tmp|/tmp/*|/private/tmp|/private/tmp/*) die "dir may not be under /tmp";; esac;;
-  esac
+  local msg; msg="$(cfg_problem "$1" "$2")" || die "$msg"
+}
+cfg_raw() {  # the env value, else the file value, else empty
+  local v; v="$(cfg_env "$1")"
+  [ -n "$v" ] || v="$(cfg_file "$1")"
+  echo "$v"
+}
+cfg_source() {
+  local v
+  if [ -n "$(cfg_env "$1")" ]; then v=env; elif [ -n "$(cfg_file "$1")" ]; then v=file; else echo default; return; fi
+  cfg_problem "$1" "$(cfg_raw "$1")" >/dev/null && echo "$v" || echo default
+}
+cfg_get() {  # a value that fails validation is replaced by the default, with a warning
+  local v msg; v="$(cfg_raw "$1")"
+  if [ -n "$v" ] && ! msg="$(cfg_problem "$1" "$v")"; then
+    echo "rex-agent: ignoring $1 '$v' ($msg); using the default" >&2
+    v=""
+  fi
+  [ -n "$v" ] || v="$(cfg_default "$1")"
+  echo "$v"
 }
 cfg_set() {
   local f cur; f="$(cfg_path)"
@@ -91,7 +125,7 @@ cfg_set() {
   cur='{}'
   if [ -f "$f" ] && jq -e 'type == "object"' "$f" >/dev/null 2>&1; then cur="$(cat "$f")"; fi
   printf '%s' "$cur" | jq --arg k "$1" --arg v "$2" '.[$k] = (if $k == "parallel" then ($v | tonumber) else $v end)' > "$f.tmp" \
-    && mv "$f.tmp" "$f"
+    && mv "$f.tmp" "$f" || { rm -f "$f.tmp"; echo "rex-agent: could not write $f" >&2; return 1; }
 }
 cmd_config() {
   local sub="${1:-}"; [ $# -gt 0 ] && shift
@@ -181,7 +215,10 @@ cmd_doctor() {  # built with printf, not jq: doctor must work, and report jq fal
   [ "${1:---json}" = "--json" ] || die "usage: rex-agent doctor [--json]"
   local cfg exists=false bin="$HOME/.local/bin/rex-agent" link=null
   cfg="$(cfg_path)"; [ -f "$cfg" ] && exists=true
-  [ -L "$bin" ] && link="$(jstr "$bin")"
+  # only a link into the old hand-made skill is legacy; a link to this plugin's own bin is not
+  if [ -L "$bin" ]; then
+    case "$(readlink "$bin")" in */skills/rex-agent/*) link="$(jstr "$bin")";; esac
+  fi
   printf '{"version":%s,"rex":%s,"jq":%s,"claude":%s,"wt":%s,"gh":%s,"inRex":%s,' \
     "$(jstr "$VERSION")" "$(have rex)" "$(have jq)" "$(have claude)" "$(have wt)" "$(have gh)" \
     "$([ -n "${REX_BLOCK:-}" ] && echo true || echo false)"
@@ -202,7 +239,7 @@ esac
 root="${REX_AGENT_DIR:-$(cfg_get dir)}"
 need_task() { [ -n "${1:-}" ] || die "give a task name"; [ -d "$root/$1" ] || die "no such task: $1"; }
 pane_alive() { [ -n "$1" ] && rex block ls --json 2>/dev/null | grep -q "\"$1\""; }
-tail_pane() { rex capture -b "$1" --trim 2>/dev/null | grep -v '^[[:space:]]*$' | tail -25; }
+tail_pane() { rex capture -b "$1" --trim 2>/dev/null | grep -v '^[[:space:]]*$' | tail -25 || true; }
 last_event() { tail -1 "$1/events" 2>/dev/null | cut -d' ' -f2; }
 state_of() {  # one word for a task folder
   local d="$1" b last; b="$(cat "$d/block" 2>/dev/null || true)"; last="$(last_event "$d")"
@@ -239,7 +276,8 @@ spawn)
   [ -n "$block" ] || die "not in a Rex pane: REX_BLOCK is unset and no --block given"
   pane_alive "$block" || die "anchor pane not found: $block"
   case "$split" in below|right|above|left) ;; *) die "--split must be below, right, above or left";; esac
-  case "$root" in /tmp/*|/private/tmp/*) die "refusing to keep task files under /tmp";; esac
+  case "$root" in /*) ;; *) die "task folder must be an absolute path: $root";; esac
+  if under_tmp "$root"; then die "refusing to keep task files under /tmp: $root"; fi
   case "$root" in *"'"*|*'"'*) die "task folder path may not hold quotes: $root";; esac
   command -v jq >/dev/null || die "jq is required"
   command -v claude >/dev/null || die "claude is not on PATH"
@@ -355,6 +393,8 @@ answer)
   [ $# -gt 0 ] || die "give the text to send"
   dir="$root/$task"; block="$(cat "$dir/block" 2>/dev/null || true)"
   pane_alive "$block" || die "pane is gone: ${block:-none}"
+  # the next stop must bring a new report.md; an old one must not pass for it
+  [ -f "$dir/report.md" ] && mv -f "$dir/report.md" "$dir/report.prev.md"
   rex send -b "$block" "$*"
   sleep 0.3
   rex send-key -b "$block" enter
@@ -407,10 +447,11 @@ trusted|trust)
   [ -f "$tf" ] || { echo "rex-agent: $tf does not exist; start claude once first" >&2; exit 1; }
   jq -e 'type == "object"' "$tf" >/dev/null 2>&1 || { echo "rex-agent: $tf is not valid JSON; left untouched" >&2; exit 1; }
   tp="$(cd "$tdir" && pwd -P)"
+  tf="$(real_path "$tf")"  # write to the real file, so a symlinked state file stays a symlink
   tmp="$(mktemp "$tf.XXXXXX")" || { echo "rex-agent: cannot write beside $tf" >&2; exit 1; }
   if jq --arg p "$tp" '.projects = ((.projects // {}) | .[$p] = ((.[$p] // {}) + {hasTrustDialogAccepted: true}))' "$tf" > "$tmp" \
      && chmod 600 "$tmp" && mv "$tmp" "$tf"; then
-    echo "trusted $tdir in $tf"
+    echo "trusted $tdir in $(trust_file)"
   else
     rm -f "$tmp"; echo "rex-agent: could not update $tf" >&2; exit 1
   fi
@@ -421,7 +462,8 @@ worktree)
   base=""; repo="$PWD"; repo_given=0; asjson=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --base) [ $# -ge 2 ] || die "--base needs a branch"; base="$2"; shift 2;;
+      --base) [ $# -ge 2 ] || die "--base needs a branch"; base="$2"; shift 2
+              case "$base" in -*) die "--base may not start with -: $base";; esac;;
       --repo) [ $# -ge 2 ] || die "--repo needs a path"; repo="$2"; repo_given=1; shift 2;;
       --json) asjson=1; shift;;
       *) die "unknown option: $1";;
@@ -442,7 +484,7 @@ worktree)
     [ "$repo_given" = 1 ] && wtargs+=(--repo "$repo")
     if wtout="$(wt "${wtargs[@]}" 2>/dev/null)" && [ -n "$(printf '%s' "$wtout" | jq -r '.path // empty' 2>/dev/null)" ]; then
       emit "$(printf '%s' "$wtout" | jq -r .path)" "$(printf '%s' "$wtout" | jq -r --arg d "$issue" '.branch // $d')" \
-        "$(printf '%s' "$wtout" | jq -r --arg d "$base" '.base // $d')" "$(printf '%s' "$wtout" | jq '.created // false')" wt
+        "$(printf '%s' "$wtout" | jq -r --arg d "$base" '.base // $d')" "$(printf '%s' "$wtout" | jq '(.created == true)')" wt
       exit 0
     fi
     echo "rex-agent: wt create failed; using git worktree" >&2
