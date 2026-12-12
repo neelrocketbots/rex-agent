@@ -1,0 +1,8 @@
+#!/bin/bash
+# Test stub for wt: "create" prints canned JSON and logs its arguments.
+if [ "${1:-}" = create ]; then
+  echo "$*" >> "${WT_STUB_LOG:-/dev/null}"
+  printf '{"path":"%s","branch":"stub-branch","base":"main","created":true}\n' "${WT_STUB_PATH:-}"
+  exit "${WT_STUB_EXIT:-0}"
+fi
+exit 0

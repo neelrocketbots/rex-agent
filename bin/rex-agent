@@ -15,6 +15,8 @@
 #   rex-agent close  NAME
 #   rex-agent config path | get KEY | set KEY VALUE | show --json
 #   rex-agent doctor [--json]       check dependencies, config and leftovers of the old setup
+#   rex-agent worktree ISSUE --base BRANCH [--repo PATH] [--json]
+#                                   print the path of ISSUE's worktree, creating it if needed
 #   rex-agent version
 #
 # Settings live in ${XDG_CONFIG_HOME:-~/.config}/rex-agent/config.json:
@@ -359,6 +361,54 @@ close)
   task="${1:-}"; need_task "$task"; block="$(cat "$root/$task/block" 2>/dev/null || true)"
   [ -n "$block" ] || die "task $task has no recorded pane"
   if pane_alive "$block"; then rex block close "$block" && echo "closed $block"; else echo "already closed: $block"; fi
+  ;;
+
+worktree)
+  issue="${1:-}"; [ $# -gt 0 ] && shift
+  base=""; repo="$PWD"; repo_given=0; asjson=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --base) [ $# -ge 2 ] || die "--base needs a branch"; base="$2"; shift 2;;
+      --repo) [ $# -ge 2 ] || die "--repo needs a path"; repo="$2"; repo_given=1; shift 2;;
+      --json) asjson=1; shift;;
+      *) die "unknown option: $1";;
+    esac
+  done
+  [[ "$issue" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "usage: rex-agent worktree ISSUE --base BRANCH [--repo PATH] [--json] (ISSUE: letters, digits, . _ -)"
+  [ -n "$base" ] || die "--base is required"
+  command -v jq >/dev/null || die "jq is required"
+
+  wt_json() { jq -n --arg p "$1" --arg b "$2" --arg base "$3" --argjson c "$4" --arg v "$5" \
+    '{path: $p, branch: $b, base: $base, created: $c, via: $v}'; }
+  emit() {  # PATH BRANCH BASE CREATED VIA
+    if [ "$asjson" = 1 ]; then wt_json "$@"; else echo "$1"; fi
+  }
+
+  if command -v wt >/dev/null 2>&1 && [ -z "${REX_AGENT_NO_WT:-}" ]; then
+    wtargs=(create "$issue" --base "$base" --no-agent --json)
+    [ "$repo_given" = 1 ] && wtargs+=(--repo "$repo")
+    if wtout="$(wt "${wtargs[@]}" 2>/dev/null)" && [ -n "$(printf '%s' "$wtout" | jq -r '.path // empty' 2>/dev/null)" ]; then
+      emit "$(printf '%s' "$wtout" | jq -r .path)" "$(printf '%s' "$wtout" | jq -r --arg d "$issue" '.branch // $d')" \
+        "$(printf '%s' "$wtout" | jq -r --arg d "$base" '.base // $d')" "$(printf '%s' "$wtout" | jq '.created // false')" wt
+      exit 0
+    fi
+    echo "rex-agent: wt create failed; using git worktree" >&2
+  fi
+
+  [ -d "$repo" ] || { echo "rex-agent: not a directory: $repo" >&2; exit 1; }
+  list="$(git -C "$repo" worktree list --porcelain 2>/dev/null)" || { echo "rex-agent: not a git repository: $repo" >&2; exit 1; }
+  gitroot="$(printf '%s\n' "$list" | sed -n 's/^worktree //p' | head -1)"
+  wpath="$gitroot/.worktrees/$issue"
+  if printf '%s\n' "$list" | grep -qxF "worktree $wpath"; then
+    emit "$wpath" "$(git -C "$wpath" rev-parse --abbrev-ref HEAD)" "$base" false git
+    exit 0
+  fi
+  if git -C "$gitroot" show-ref --verify --quiet "refs/heads/$issue"; then
+    gitout="$(git -C "$gitroot" worktree add "$wpath" "$issue" 2>&1)" || { echo "$gitout" >&2; exit 1; }
+  else
+    gitout="$(git -C "$gitroot" worktree add -b "$issue" "$wpath" "$base" 2>&1)" || { echo "$gitout" >&2; exit 1; }
+  fi
+  emit "$wpath" "$issue" "$base" true git
   ;;
 
 help|--help|-h|"") awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0";;
