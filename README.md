@@ -75,7 +75,8 @@ Run `bin/rex-agent help` for the full usage.
 | `pick NAME N` | Choose option N in an open option picker |
 | `status NAME` | Show a task's state |
 | `list` | List tasks |
-| `close NAME` | Close the pane |
+| `close NAME [--keep]` | Close the pane and delete the task's folder, so read or relay the report first; `--keep` leaves the folder |
+| `clean [--dry-run]` | Delete the folders of tasks whose pane is gone or whose session ended; tasks with an open pane stay. `--dry-run` only lists them |
 | `config path\|get\|set\|show` | Read and write settings |
 | `trusted DIR` | Is DIR (or a parent) trusted by Claude Code? Exit 0 yes, 1 no, 3 unknown |
 | `trust DIR` | Mark DIR trusted in Claude Code's state file; a symlinked state file is written through, so the link stays |

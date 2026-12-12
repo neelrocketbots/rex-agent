@@ -44,7 +44,8 @@ Say which you used and why, in one line. The person is paying for the difference
    already happened, so use it only to ignore what is already in the log.
 5. **Act on the exit code** (below) and relay the report.
 6. **Close**: `rex-agent close <name>`, unless the person is talking to that pane or
-   asked to keep it.
+   asked to keep it. `close` also deletes the task's folder (brief, report, events), so
+   read or relay the report first; use `close <name> --keep` when the report is still needed.
 
 ## `wait` exit codes
 
@@ -114,5 +115,7 @@ report"). Fill it into the brief as written, then append:
 - `answer` first moves the task's `report.md` to `report.prev.md` (replacing an older
   one), so a fix round that stops without writing a new `report.md` makes `wait` exit
   2, not 0. Read `report.prev.md` if you need the earlier round.
-- A task name can be reused once its pane is closed; its old report is cleared.
+- A task name can be reused once its pane is closed; its old report (and `report.prev.md`) is cleared.
+- `rex-agent clean` deletes the folders of every task in this project whose pane is gone or
+  whose session ended, and leaves tasks with an open pane; `clean --dry-run` only lists them.
 - `/rex-agent auto|always|off` changes the mode; `/rex-agent setup` checks the install.
