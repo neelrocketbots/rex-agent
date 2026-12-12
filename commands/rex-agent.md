@@ -28,7 +28,7 @@ Set up the rex-agent plugin. Follow these steps in order.
    - How many issues run at once: 1, 2, 3.
    - After a task passes review: `leave` (recommended), or `draft-pr`, described as "pushes the branch and opens a draft pull request".
 
-   Then ask in plain text where task folders go, offering the current `dir` as the default. Write each answer with `CLI config set KEY VALUE` (keys: `mode`, `worktrees`, `parallel`, `afterReview`, `dir`).
+   Then ask in plain text where task files go: they live in `<dir>/<project>/<task>`, outside the repositories, and `dir` defaults to `~/.rex-agent`. Offer the current `dir` as the default, or another absolute base folder. Write each answer with `CLI config set KEY VALUE` (keys: `mode`, `worktrees`, `parallel`, `afterReview`, `dir`).
 
 3. If `legacy` in the doctor output lists anything, show the change before you ask. Read each listed CLAUDE.md and print, per file, its path and the exact "Subagents in Rex panes" paragraph that would be removed (that paragraph only, as it stands in the file). Print the exact path of every skill folder and of the `binLink` symlink that would be removed. Then ask once, as a single yes/no question, whether to apply all of it. Only on yes:
    - delete that paragraph from each listed CLAUDE.md with Edit;
@@ -37,7 +37,7 @@ Set up the rex-agent plugin. Follow these steps in order.
 
    The Edit and the removals are not pre-approved by this command, so the harness asks for permission on each; those prompts are expected. Show the person what each one is for and let them decide. Never do any of this without the yes.
 
-4. If `inRex` is true, offer a smoke test. On yes: get the task folder with `CLI config get dir`, write a brief file there saying "Write the single word ok to your report file.", then run `CLI spawn --task setup-smoke --model haiku --brief FILE`, `CLI wait setup-smoke --timeout 120` and `CLI close setup-smoke`. Report pass or fail with the wait exit code (0 is a pass).
+4. If `inRex` is true, offer a smoke test. On yes: get the task folder with `CLI root`, write a brief file there saying "Write the single word ok to your report file.", then run `CLI spawn --task setup-smoke --model haiku --brief FILE`, `CLI wait setup-smoke --timeout 120` and `CLI close setup-smoke`. Report pass or fail with the wait exit code (0 is a pass).
 
 5. Finish with a three-line summary of the settings.
 

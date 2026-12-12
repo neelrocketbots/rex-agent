@@ -10,7 +10,9 @@ check_eq "version prints 0.1.0" "0.1.0" "$("$CLI" version 2>&1)"
 
 check_eq "config path" "$cfg" "$("$CLI" config path 2>&1)"
 check_eq "default mode" auto "$("$CLI" config get mode 2>&1)"
-check_eq "default dir" "$HOME/.local/state/rex-agent/tasks" "$("$CLI" config get dir 2>&1)"
+check_eq "default dir is ~/.rex-agent" "$HOME/.rex-agent" "$("$CLI" config get dir 2>&1)"
+check_eq "show --json reports the default dir" "$HOME/.rex-agent" "$("$CLI" config show --json | jq -r .dir.value)"
+check_exit "config set dir project is refused (relative)" 64 "$CLI" config set dir project
 check_eq "default worktrees" on "$("$CLI" config get worktrees 2>&1)"
 check_eq "default parallel" 3 "$("$CLI" config get parallel 2>&1)"
 check_eq "default afterReview" leave "$("$CLI" config get afterReview 2>&1)"
@@ -68,7 +70,7 @@ check_eq "REX_AGENT_MODE=banana: default" auto "$(REX_AGENT_MODE=banana "$CLI" c
 check "REX_AGENT_MODE=banana: warns" bash -c "REX_AGENT_MODE=banana '$CLI' config get mode 2>&1 >/dev/null | grep -q banana"
 check_exit "REX_AGENT_MODE=banana: show --json exits 0" 0 env REX_AGENT_MODE=banana "$CLI" config show --json
 check_eq "REX_AGENT_MODE=banana: source default" default "$(REX_AGENT_MODE=banana "$CLI" config show --json 2>/dev/null | jq -r .mode.source)"
-check_eq "REX_AGENT_DIR=relative: default dir" "$HOME/.local/state/rex-agent/tasks" "$(REX_AGENT_DIR=rel "$CLI" config get dir 2>/dev/null)"
+check_eq "REX_AGENT_DIR=relative: default dir" "$HOME/.rex-agent" "$(REX_AGENT_DIR=rel "$CLI" config get dir 2>/dev/null)"
 
 # cfg_set leaves no temp file when jq fails
 realjq="$(command -v jq)"
@@ -105,7 +107,7 @@ check_exit "spawn rejects bad task name" 64 "$CLI" spawn --task 'bad name' --mod
 export REX_BLOCK=block:stub-1
 check_exit "spawn succeeds" 0 "$CLI" spawn --task t1 --model haiku --brief "$brief"
 check "split gets REX_AGENT_CHILD" grep -q 'split.*--env REX_AGENT_CHILD=1' "$REX_STUB_LOG"
-check "task folder under config dir" test -f "$("$CLI" config get dir)/t1/brief.md"
+check "task folder under config dir" test -f "$("$CLI" root)/t1/brief.md"
 check_exit "second spawn of live task refused" 64 "$CLI" spawn --task t1 --model haiku --brief "$brief"
 
 # doctor must still answer when jq is missing (it is the tool that reports that)

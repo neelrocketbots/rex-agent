@@ -52,12 +52,16 @@ Settings live in `${XDG_CONFIG_HOME:-~/.config}/rex-agent/config.json`, shared b
 | Key | Values | Default |
 | --- | --- | --- |
 | `mode` | `auto`, `always`, `off` | `auto` |
-| `dir` | absolute folder for task folders, no quote characters (never `/tmp` or `/private/tmp` or under them; `..` and doubled slashes are resolved first) | `~/.local/state/rex-agent/tasks` |
+| `dir` | absolute base folder for task files, no quote characters (never `/tmp` or `/private/tmp` or under them; `..` and doubled slashes are resolved first) | `~/.rex-agent` |
 | `worktrees` | `on`, `off` | `on` |
 | `parallel` | `1`, `2`, `3` | `3` |
 | `afterReview` | `leave`, `draft-pr` | `leave` |
 
 A value in the file or the environment that is not allowed (`parallel` "abc", `REX_AGENT_MODE=banana`) is ignored with a one-line warning on stderr and the default is used, so `config show --json` always answers. `spawn` still refuses a task folder under `/tmp`, a relative one or one with a quote character, before it creates anything.
+
+## Where task files live
+
+Task files live in `~/.rex-agent/<project>/<task>`, outside your repositories; nothing is written inside a repo. `<project>` is the main checkout root with every character that is not a letter or digit replaced by `-` (`/Users/me/Dev/shop` becomes `-Users-me-Dev-shop`), so every worktree of a project shares one folder; outside a repository it is `_global`. `dir` changes the base folder. `REX_AGENT_DIR` is the exact folder, with no project added. `rex-agent root` prints the folder for the current directory.
 
 ## CLI
 
@@ -77,6 +81,7 @@ Run `bin/rex-agent help` for the full usage.
 | `trust DIR` | Mark DIR trusted in Claude Code's state file; a symlinked state file is written through, so the link stays |
 | `worktree ISSUE --base BRANCH` | Print the path of ISSUE's worktree, creating it if needed (`--base` may not start with `-`) |
 | `guide [project]` | Print the pane-subagent guide, or the project-run guide |
+| `root` | Print the task folder for the current project |
 | `doctor [--json]` | Check dependencies, config and leftovers of the old setup; `legacy.binLink` appears only for a symlink into an old hand-made install |
 | `version` | Print the version |
 

@@ -25,14 +25,18 @@
 #   rex-agent trust DIR             mark DIR trusted in Claude Code's state file
 #   rex-agent guide [project]       print how to run and supervise a pane subagent, or how a
 #                                   project run works (guide/panes.md, guide/project.md)
+#   rex-agent root                  print the task folder for the current project
 #   rex-agent version
 #
 # Settings live in ${XDG_CONFIG_HOME:-~/.config}/rex-agent/config.json:
-#   mode auto|always|off   dir PATH   worktrees on|off   parallel 1|2|3   afterReview leave|draft-pr
+#   mode auto|always|off   dir BASE-PATH   worktrees on|off   parallel 1|2|3   afterReview leave|draft-pr
 #   REX_AGENT_MODE and REX_AGENT_DIR override the file.
 #
-# Each task gets a folder, $REX_AGENT_DIR/NAME (default: the config "dir",
-# ~/.local/state/rex-agent/tasks/NAME):
+# Task files live outside your repositories, one folder per project:
+# <dir>/<project>/NAME, default ~/.rex-agent/<project>/NAME. <project> is the main
+# checkout root with every non-alphanumeric character replaced by "-" (_global outside a
+# repository), so every worktree of a project shares it. REX_AGENT_DIR, when set, is the
+# exact folder, with no <project> added. "rex-agent root" prints it. Each task gets:
 #   brief.md   the brief        report.md  the subagent's final report
 #   block      its Rex block id events     one line per hook event:
 #              start, prompt, stop, attention, end
@@ -55,7 +59,7 @@ CFG_KEYS="mode dir worktrees parallel afterReview"
 cfg_path() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/rex-agent/config.json"; }
 cfg_default() {
   case "$1" in
-    mode) echo auto;; dir) echo "$HOME/.local/state/rex-agent/tasks";;
+    mode) echo auto;; dir) echo "$HOME/.rex-agent";;
     worktrees) echo on;; parallel) echo 3;; afterReview) echo leave;;
   esac
 }
@@ -250,7 +254,12 @@ case "${1:-}" in
     cat "$gpath"; exit 0;;
 esac
 
-root="${REX_AGENT_DIR:-$(cfg_get dir)}"
+project_slug() {  # the main checkout root with every non-alphanumeric character as -, or _global
+  local top; top="$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | head -1)" || top=""
+  if [ -n "$top" ]; then printf '%s' "$top" | sed 's/[^A-Za-z0-9]/-/g'; echo; else echo _global; fi
+}
+if [ -n "${REX_AGENT_DIR:-}" ]; then root="$REX_AGENT_DIR"
+else base="$(cfg_get dir)"; root="${base%/}/$(project_slug)"; fi
 need_task() { [ -n "${1:-}" ] || die "give a task name"; [ -d "$root/$1" ] || die "no such task: $1"; }
 pane_alive() { [ -n "$1" ] && rex block ls --json 2>/dev/null | grep -q "\"$1\""; }
 tail_pane() { rex capture -b "$1" --trim 2>/dev/null | grep -v '^[[:space:]]*$' | tail -25 || true; }
@@ -269,6 +278,7 @@ state_of() {  # one word for a task folder
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 
 case "$cmd" in
+root) echo "$root";;
 spawn)
   task=""; model=""; brief=""; cwd="$PWD"; split="below"; ratio=""; block="${REX_BLOCK:-}"; dowait=0; trustcheck=1; extra=()
   while [ $# -gt 0 ]; do

@@ -104,7 +104,8 @@ report"). Fill it into the brief as written, then append:
 ## Reference
 
 - `rex-agent help` lists every command and flag. Extra `claude` flags go after `--`.
-- Each task has a folder under `rex-agent config get dir`: `brief.md`, `report.md`,
+- Task files live in `~/.rex-agent/<project>/<task>`, outside your repositories; `rex-agent root`
+  prints the folder for the current project. Each task folder holds `brief.md`, `report.md`,
   `block` (the pane's id) and `events` (one line per start, prompt, stop, attention
   and end).
 - `answer` first moves the task's `report.md` to `report.prev.md` (replacing an older
