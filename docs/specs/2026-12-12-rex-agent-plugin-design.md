@@ -263,17 +263,18 @@ judgement are the least predictable part, so there are none.
 - Open: whether a plugin command file named `rex-agent.md` is typed as `/rex-agent`
   or `/rex-agent:rex-agent`. Verify at install.
 
-## Revision 2026-12-12: task files live in the project
+## Revision 2026-12-12: per-project task folders in one global place
 
-Decided with the person: a global task folder mixes every project's and session's
-tasks under one set of names. Task files now default to the project.
+Decided with the person: one global folder, not a folder inside each repository,
+but with a subfolder per project so that task names from different projects and
+sessions cannot clash.
 
-- `dir` defaults to the special value `project`. The effective task root is then
-  `<main checkout root>/.rex-agent` when the current folder is inside a git
-  repository (the main checkout, so every worktree of a project shares it), and
-  `~/.local/state/rex-agent/tasks` otherwise.
-- On first use in a repository the CLI adds `.rex-agent/` to that repository's
-  local exclude file (`<git common dir>/info/exclude`), once. It never edits a
-  tracked `.gitignore`.
-- `REX_AGENT_DIR`, or `dir` set to an absolute path, still puts everything in one
-  fixed place. `rex-agent root` prints the effective root for the current folder.
+- `dir` is the global base folder: an absolute path, default `~/.rex-agent`.
+- The effective task root is `<dir>/<project-slug>`. Inside a git repository the
+  slug is the main checkout root with every character that is not a letter or digit
+  replaced by `-`, so every worktree of a project shares it. Outside a repository
+  the slug is `_global`.
+- `REX_AGENT_DIR`, when set, is the exact root, with no slug.
+- `rex-agent root` prints the effective root for the current folder; every task
+  command resolves it the same way.
+- Nothing is written inside a repository and no ignore file is touched.
