@@ -6,7 +6,7 @@ trap teardown_env EXIT
 cfg="$XDG_CONFIG_HOME/rex-agent/config.json"
 brief="$TEST_DIR/brief.md"; echo "do it" > "$brief"
 
-check_eq "version prints 0.1.0" "0.1.0" "$("$CLI" version 2>&1)"
+check_eq "version prints 0.2.0" "0.2.0" "$("$CLI" version 2>&1)"
 
 check_eq "config path" "$cfg" "$("$CLI" config path 2>&1)"
 check_eq "default mode" auto "$("$CLI" config get mode 2>&1)"

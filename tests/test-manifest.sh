@@ -7,7 +7,7 @@ mj="$REPO_ROOT/.claude-plugin/marketplace.json"
 check "plugin.json parses" jq -e . "$pj"
 check "marketplace.json parses" jq -e . "$mj"
 check_eq "plugin name" rex-agent "$(jq -r .name "$pj" 2>/dev/null)"
-check_eq "plugin version" 0.1.0 "$(jq -r .version "$pj" 2>/dev/null)"
+check_eq "plugin version" 0.2.0 "$(jq -r .version "$pj" 2>/dev/null)"
 check_eq "marketplace first plugin source" ./ "$(jq -r '.plugins[0].source' "$mj" 2>/dev/null)"
 
 f="$REPO_ROOT/commands/rex-agent.md"
