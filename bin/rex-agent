@@ -342,6 +342,7 @@ spawn)
   [ -n "$model" ] || die "--model is required (haiku, sonnet, opus or a full model id)"
   [ -f "$brief" ] || die "--brief must name an existing file"
   [ -d "$cwd" ] || die "--cwd is not a directory: $cwd"
+  cwd="$(cd "$cwd" && pwd -P)"
   if [ -n "$report" ]; then
     case "$report" in /*) ;; *) die "--report must be an absolute path: $report";; esac
     case "$report" in *"'"*|*'"'*) die "--report may not hold quote characters";; esac

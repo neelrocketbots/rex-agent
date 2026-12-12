@@ -271,3 +271,10 @@ check "guide project through a symlink" grep -qF 'REX_AGENT_NO_WT=1' <<<"$("$TES
 check "guides do not name the rex-agent skill" bash -c '! grep -qF "the \`rex-agent\` skill" <<<"$1"' _ "$g$gp"
 check "guides do not name the project-run skill" bash -c '! grep -qF "\`project-run\` skill" <<<"$1"' _ "$g$gp"
 check "guides do not say 'this skill'" bash -c '! grep -qi "this skill" <<<"$1"' _ "$g$gp"
+
+# spawn makes --cwd absolute: Rex resolves a relative -c against its server's folder, not the caller's
+mkdir -p "$TEST_DIR/proj/sub"
+( cd "$TEST_DIR/proj" && : > "$REX_STUB_LOG" && "$CLI" spawn --task cwd-rel --model haiku --brief "$brief" --cwd sub --no-trust-check >/dev/null 2>&1 )
+check "spawn: relative --cwd reaches rex as an absolute path" grep -qF -- "-c $(cd "$TEST_DIR/proj/sub" && pwd -P) " "$REX_STUB_LOG"
+( cd "$TEST_DIR/proj/sub" && : > "$REX_STUB_LOG" && "$CLI" spawn --task cwd-dot --model haiku --brief "$brief" --cwd . --no-trust-check >/dev/null 2>&1 )
+check "spawn: --cwd . reaches rex as an absolute path" grep -qF -- "-c $(cd "$TEST_DIR/proj/sub" && pwd -P) " "$REX_STUB_LOG"
