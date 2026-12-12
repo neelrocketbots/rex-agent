@@ -1,0 +1,121 @@
+---
+name: project-run
+description: Run a project's issues as subagent-driven-development tasks, each implemented by a pane subagent in the issue's own git worktree, with independent issues in parallel and a draft PR per issue. Use this before dispatching the first implementer whenever you are executing a plan (superpowers subagent-driven-development, or any per-task implementer flow) from a project branch such as flight/<name> in a Rex terminal, or when the person says "project run", "one worktree per issue", "each issue in its own worktree", or asks to work through a Linear project's issues with agents.
+---
+
+# Project runs: one worktree and one pane per issue
+
+Subagent-driven development assumes every implementer works in the same checkout,
+which is why it runs them one at a time. In a project run each task is one of the
+project's issues and gets its own worktree and branch, so implementers cannot step
+on each other, independent issues can run side by side, and each issue ends as its
+own reviewable branch.
+
+This skill changes only *where* each implementer works and *when* it is dispatched.
+Everything else stays as the plan-execution skill says: the ledger, the briefs, the
+task review, the fix loop, the final review. Read that skill too, and use the
+`rex-agent` skill for the panes.
+
+## Does it apply?
+
+All three must hold, otherwise run the plan the ordinary way:
+
+- `rex-agent config get worktrees` is `on`;
+- you are in a Rex terminal;
+- the current branch is a project branch (it starts with `flight/`, or with a prefix
+  in rex-mods' `projectBranchPrefixes`), or the person said this is a project run.
+
+Read the settings once: `rex-agent config show --json` gives `parallel` (how many
+implementers at once) and `afterReview` (`leave` or `draft-pr`).
+
+## 1. Match tasks to issues, before any dispatch
+
+Each task needs exactly one issue, because the issue names the worktree and branch.
+
+- A task whose heading carries an issue ID (`### Task 3: SHOP-62 ...`) is matched.
+- Otherwise match task titles to the project's open issues (`wt suggest --json`, or
+  the Linear tools) and show the person the table to confirm. Guessing here puts
+  work on the wrong issue's branch, which is tedious to undo once pushed.
+- A task with no issue: stop and ask. Do not invent a name and do not create issues.
+
+Write the confirmed table to the ledger.
+
+## 2. Work out the order
+
+A task that consumes something an earlier task produces (the plan's Interfaces
+block) depends on that task. Everything else is independent.
+
+| Task | Branches from | Dispatched |
+|---|---|---|
+| Independent | the project branch | as soon as a slot is free |
+| One parent | the parent's branch | after the parent passes review |
+| Two parents | the first parent's branch, with the second merged in | after both pass review; a merge conflict stops the run with a question |
+
+Write the order to the ledger as a table: task, issue, depends on, base branch.
+
+## 3. Per task
+
+    rex-agent worktree <ISSUE> --base <branch> --json
+
+prints the worktree's path and branch. It uses `wt create` when available (so the
+repo's own setup applies) and plain git otherwise, and it reuses a worktree that
+already exists. Record BASE with `git -C <path> rev-parse HEAD`.
+
+Then dispatch as the plan-execution skill says, with these differences:
+
+- The implementer pane's `--cwd` is the worktree path, and so is "Work from:" in
+  its brief. Name the pane after the issue (`shop-62-impl`).
+- Every file path you hand over is absolute. The brief, the report file and the
+  ledger stay in the project worktree's plan workspace; only the code lives in the
+  issue worktree.
+- The task reviewer, the review package and any fix round use the same worktree.
+- Two implementers never share a worktree. One issue, one implementer.
+
+## 4. Several at once
+
+Run up to `parallel` implementers at the same time, one per worktree; reviewers do
+not count toward that number. This is the one place a project run departs from
+"never dispatch implementers in parallel", and it is safe only because each has its
+own worktree and branch. Chain the panes as the `rex-agent` skill describes, and
+keep one `wait` per pane running.
+
+Update the ledger each time a task changes state. With several in flight it is the
+only reliable record of which issue is where.
+
+## 5. When a task's review is clean
+
+Close its panes, leave its worktree, and act on `afterReview`:
+
+- `leave`: nothing more. Record the branch and head in the ledger.
+- `draft-pr`: push the issue branch and open a draft pull request into the branch
+  it was based on (the project branch, or its parent's branch), then record the PR
+  URL in the ledger. The person chose this in setup, so it does not need asking
+  again, but say each time that you pushed and give the URL. Follow the repo's PR
+  conventions. For a dependent issue, use the person's stacked-PR tooling if they
+  have a rule for it, otherwise a plain PR whose base is the parent's branch.
+
+The run stops at draft PRs. Do not merge, rebase or retarget one, and do not change
+issue status: those are the person's decisions.
+
+## 6. Final review
+
+There is no single branch holding everything, so make one, unpushed:
+
+    git worktree add <repo>/.worktrees/_integration-<project> -b integration/<project> <project branch>
+
+Merge each issue branch into it in dependency order, run the suite there, and give
+the whole-branch reviewer that diff. Send each finding back to the issue that owns
+the code, as one fix round in that issue's worktree. When the review is clean,
+remove the integration worktree and its branch; with findings still open, leave it
+and tell the person where it is.
+
+## Stop and ask, do not guess
+
+Three situations stop the run, even though the plan-execution skill prefers rulings
+to questions, because a wrong guess lands on a real issue's branch:
+
+- a task has no issue;
+- the task-to-issue table has not been confirmed;
+- merging a second parent conflicts.
+
+Ask in your own reply and carry on with the tasks that are not affected.

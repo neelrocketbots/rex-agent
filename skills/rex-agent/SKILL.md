@@ -1,0 +1,114 @@
+---
+name: rex-agent
+description: Run a subagent as its own Claude Code session in a Rex pane, then wait for it, relay its questions, read its report and close the pane. Use this whenever you are about to spawn a subagent while in a Rex terminal (REX_BLOCK is set) - an implementer, a reviewer, a researcher, parallel agents, or any dispatch another skill asks for - and whenever the person says "in a pane", "spawn an agent in Rex", "so I can watch it", or asks how to answer or resume an agent that is running in a pane. Also use it to decide between a pane and the in-process Agent tool.
+---
+
+# Subagents in Rex panes
+
+A pane subagent is a full `claude` session in its own Rex pane. The person can watch
+it work, type to it, and see its permission prompts; an in-process subagent offers
+none of that. The price is tokens: measured on the same briefs, a pane reaches the
+same result at about the same speed but reads 10-25% more input, because it starts
+with the person's whole setup loaded.
+
+The `rex-agent` command does the plumbing. If it is not on PATH, the note injected at
+session start gives its absolute path; it is also `bin/rex-agent` in this plugin, two
+folders above this skill's base directory. Do not hand-write `rex split ... claude`:
+the command installs the hooks that tell you when the subagent stopped, why, and
+whether it is waiting on the person.
+
+## Pane or in-process?
+
+The mode (`rex-agent config get mode`) decides, and a request that says "in a pane" or
+"natively" overrides it once.
+
+| Mode | Use a pane for | Use the in-process Agent tool for |
+|---|---|---|
+| `auto` (default) | implementers, reviewers, long-running work, anything that may need to ask the person something | a quick lookup; a fan-out of more than three agents |
+| `always` | every subagent | only when the person says "natively" |
+| `off` | only when the person asks for a pane | everything else |
+
+Two cases are always in-process, whatever the mode: you are a pane subagent yourself
+(nested panes multiply and nobody can follow them), and you are not in Rex.
+
+Say which you used and why, in one line. The person is paying for the difference.
+
+## Steps
+
+1. **Pick the model** and say it with a one-line reason. `--model` is required because
+   an omitted model silently inherits the most expensive one. Follow the person's own
+   tier rules if they have them.
+2. **Write the brief to a file**, never under `/tmp` and never as a command-line
+   argument. The brief describes only the work; `spawn` tells the subagent where its
+   report goes.
+3. **Spawn**: `rex-agent spawn --task <name> --model <tier> --brief <file> --cwd <folder>`.
+   Tell the person the block id it prints, so they can find the pane.
+4. **Wait**: `rex-agent wait <name> --timeout <seconds>`, with a long timeout. Do not
+   poll the pane or guess. Each `wait` returns the next thing that happened.
+5. **Act on the exit code** (below) and relay the report.
+6. **Close**: `rex-agent close <name>`, unless the person is talking to that pane or
+   asked to keep it.
+
+## `wait` exit codes
+
+| Exit | Meaning | What to do |
+|---|---|---|
+| 0 | Report written; it is printed | Relay it, then close |
+| 2 | It needs someone: it stopped without a report (usually a question) or it is on a permission prompt. The pane's last lines are printed | See "When it asks something" |
+| 3 | Timed out, still working | Wait again |
+| 4 | The session ended or the pane is gone | Read whatever report it left and say so |
+| 5 | The session never started (login, a bad flag) | Show the person the printed pane |
+
+`spawn` itself exits 6, without opening a pane, when the target folder is not trusted
+by Claude Code: a session there would sit on the trust prompt. Tell the person the
+folder and the fix the message names (`rex-agent trust <folder>`, which they should
+ask for, or starting `claude` there once). Do not run `trust` on your own judgement.
+
+## When it asks something
+
+The subagent's question is only visible in its pane, so the person will not see it
+unless you put it in your own reply. Do that first, before waiting again, and say
+they can answer in either pane.
+
+- A plain question: forward their words with `rex-agent answer <name> <text>`.
+- An option picker: ask the same options with AskUserQuestion, then
+  `rex-agent pick <name> <n>`.
+- A permission prompt: show it and let the person decide in the pane. Approving a
+  tool on their behalf is not yours to do.
+
+Then `wait` again. Do not choose for them: the reason the agent is in a pane is that
+its questions go to a person.
+
+## With another skill's dispatch template
+
+Skills such as superpowers' subagent-driven-development give you a prompt template
+written for the in-process Agent tool ("report back", "your final message is the
+report"). Fill it into the brief as written, then append:
+
+    ## How reporting works in this setup
+    You are running in your own terminal pane. Write the full report to the file named
+    above, then write the short status (or, for a reviewer, the review itself) to the
+    report.md file your launch prompt named. If you have a question, ask it in your
+    reply and stop without writing report.md.
+
+- **Fix rounds go back to the same pane.** Keep an implementer's pane open until its
+  review is clean. Write the findings to a file and send one line naming it:
+  `rex-agent answer <name> "Read <file> and fix it as it says."` A multi-line answer
+  would be submitted at its first newline. The agent rewrites its report and the next
+  `wait` returns it.
+- **Parallel panes.** Spawn the first normally and chain the rest off it with
+  `--split right --block <previous agent's block>`, so the person's own pane is split
+  only once. Run one `wait` per task concurrently.
+- **Names.** Name tasks after the role (`t3-impl`, `t3-review`) and close each once
+  read. `rex-agent list` shows what is still open.
+- **Project runs.** When the tasks are a project's issues, read the `project-run`
+  skill first: each implementer works in its issue's own worktree.
+
+## Reference
+
+- `rex-agent help` lists every command and flag. Extra `claude` flags go after `--`.
+- Each task has a folder under `rex-agent config get dir`: `brief.md`, `report.md`,
+  `block` (the pane's id) and `events` (one line per start, prompt, stop, attention
+  and end).
+- A task name can be reused once its pane is closed; its old report is cleared.
+- `/rex-agent:mode` shows or changes the mode; `/rex-agent:setup` checks the install.
