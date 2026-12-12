@@ -2,10 +2,12 @@
 
 A pane subagent is a full `claude` session in its own Rex pane. The person can watch
 it work, type to it, and see its permission prompts; an in-process subagent offers
-none of that. The price is tokens. On one benchmark run made before lean mode existed, a pane
-used about the same new input (+9%) but re-read about 2.6 times the cached input,
-roughly 40% more input cost, and took about 30% more time. Lean mode (below),
-`--report` and `wait --head` are there to reduce this.
+none of that. The price is time and turns, not much money. On one benchmark (the same plan run
+each way, one run each, so allow about 10% for noise), lean panes took about 20%
+longer than in-process subagents (141 s against 117 s) and 34 turns against 25. They
+read less new input (108k tokens against 153k) but re-read twice the cached input
+(922k against 463k), which comes to about the same input cost. With `--full` the
+same run cost about 40% more input than in-process.
 Panes pay off when an agent may need to ask something or be watched.
 
 Panes start lean by default: no skills or slash commands and no MCP servers
