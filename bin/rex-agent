@@ -1,0 +1,358 @@
+#!/bin/bash
+# rex-agent: run a Claude Code subagent as its own session in a Rex pane,
+# and find out when it has finished.
+#
+#   rex-agent spawn --task NAME --model TIER --brief FILE [--cwd DIR]
+#                   [--split below|right|above|left] [--ratio PCT] [--block BLOCK]
+#                   [--wait] [-- EXTRA CLAUDE ARGS]
+#   rex-agent wait   NAME [--timeout SECONDS] [--start-timeout SECONDS] [--rearm]
+#                                   each wait reports the next event; --rearm skips
+#                                   events that have already happened
+#   rex-agent answer NAME TEXT      type TEXT into the pane and press Enter
+#   rex-agent pick   NAME N         choose option N in an open option picker
+#   rex-agent status NAME
+#   rex-agent list
+#   rex-agent close  NAME
+#   rex-agent config path | get KEY | set KEY VALUE | show --json
+#   rex-agent doctor [--json]       check dependencies, config and leftovers of the old setup
+#   rex-agent version
+#
+# Settings live in ${XDG_CONFIG_HOME:-~/.config}/rex-agent/config.json:
+#   mode auto|always|off   dir PATH   worktrees on|off   parallel 1|2|3   afterReview leave|draft-pr
+#   REX_AGENT_MODE and REX_AGENT_DIR override the file.
+#
+# Each task gets a folder, $REX_AGENT_DIR/NAME (default: the config "dir",
+# ~/.local/state/rex-agent/tasks/NAME):
+#   brief.md   the brief        report.md  the subagent's final report
+#   block      its Rex block id events     one line per hook event:
+#              start, prompt, stop, attention, end
+#   seen       how many event lines wait has already reported
+#
+# wait exit codes:
+#   0  report written
+#   2  needs you: it stopped without a report (usually a question), or it is
+#      waiting on a permission prompt; the pane's last lines are printed
+#   3  timed out, still working
+#   4  the session ended or the pane is gone
+#   5  the session never started (trust prompt, login, bad flag); pane printed
+set -euo pipefail
+
+VERSION=0.1.0
+die() { echo "rex-agent: $*" >&2; exit 64; }
+
+# ---- config --------------------------------------------------------------
+CFG_KEYS="mode dir worktrees parallel afterReview"
+cfg_path() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/rex-agent/config.json"; }
+cfg_default() {
+  case "$1" in
+    mode) echo auto;; dir) echo "$HOME/.local/state/rex-agent/tasks";;
+    worktrees) echo on;; parallel) echo 3;; afterReview) echo leave;;
+  esac
+}
+cfg_known() { case " $CFG_KEYS " in *" $1 "*) return 0;; *) return 1;; esac; }
+cfg_env() {  # the env override of a key, if it has one
+  case "$1" in mode) echo "${REX_AGENT_MODE:-}";; dir) echo "${REX_AGENT_DIR:-}";; esac
+}
+cfg_file() {  # the value in the file; empty when the file is missing, not JSON or lacks the key
+  local f; f="$(cfg_path)"; [ -f "$f" ] || return 0
+  jq -r --arg k "$1" 'if type == "object" and has($k) and .[$k] != null then .[$k] | tostring else empty end' "$f" 2>/dev/null || true
+}
+cfg_source() {
+  if [ -n "$(cfg_env "$1")" ]; then echo env
+  elif [ -n "$(cfg_file "$1")" ]; then echo file
+  else echo default; fi
+}
+cfg_get() {
+  local v; v="$(cfg_env "$1")"
+  [ -n "$v" ] || v="$(cfg_file "$1")"
+  [ -n "$v" ] || v="$(cfg_default "$1")"
+  echo "$v"
+}
+cfg_check() {  # die unless VALUE is allowed for KEY
+  case "$1" in
+    mode) case "$2" in auto|always|off) ;; *) die "mode must be auto, always or off";; esac;;
+    worktrees) case "$2" in on|off) ;; *) die "worktrees must be on or off";; esac;;
+    parallel) case "$2" in 1|2|3) ;; *) die "parallel must be 1, 2 or 3";; esac;;
+    afterReview) case "$2" in leave|draft-pr) ;; *) die "afterReview must be leave or draft-pr";; esac;;
+    dir)
+      case "$2" in /*) ;; *) die "dir must be an absolute path";; esac
+      case "$2" in /tmp|/tmp/*|/private/tmp|/private/tmp/*) die "dir may not be under /tmp";; esac;;
+  esac
+}
+cfg_set() {
+  local f cur; f="$(cfg_path)"
+  mkdir -p "$(dirname "$f")"
+  cur='{}'
+  if [ -f "$f" ] && jq -e 'type == "object"' "$f" >/dev/null 2>&1; then cur="$(cat "$f")"; fi
+  printf '%s' "$cur" | jq --arg k "$1" --arg v "$2" '.[$k] = (if $k == "parallel" then ($v | tonumber) else $v end)' > "$f.tmp" \
+    && mv "$f.tmp" "$f"
+}
+cmd_config() {
+  local sub="${1:-}"; [ $# -gt 0 ] && shift
+  case "$sub" in
+    path) cfg_path;;
+    get)
+      [ -n "${1:-}" ] || die "usage: rex-agent config get KEY"
+      cfg_known "$1" || die "unknown key: $1 (keys: $CFG_KEYS)"
+      cfg_get "$1";;
+    set)
+      [ $# -eq 2 ] || die "usage: rex-agent config set KEY VALUE"
+      cfg_known "$1" || die "unknown key: $1 (keys: $CFG_KEYS)"
+      cfg_check "$1" "$2"
+      cfg_set "$1" "$2"
+      echo "$1 = $2";;
+    show)
+      [ "${1:-}" = "--json" ] || die "usage: rex-agent config show --json"
+      local k out='{}'
+      for k in $CFG_KEYS; do
+        out="$(printf '%s' "$out" | jq --arg k "$k" --arg v "$(cfg_get "$k")" --arg s "$(cfg_source "$k")" \
+          '.[$k] = {value: (if $k == "parallel" then ($v | tonumber) else $v end), source: $s}')"
+      done
+      printf '%s\n' "$out";;
+    *) die "usage: rex-agent config path | get KEY | set KEY VALUE | show --json";;
+  esac
+}
+
+# ---- doctor --------------------------------------------------------------
+real_path() {  # follow symlinks (files or folders) to a physical path; bash 3.2 has no realpath
+  local p="$1" t
+  while [ -L "$p" ]; do
+    t="$(readlink "$p")"
+    case "$t" in /*) p="$t";; *) p="$(dirname "$p")/$t";; esac
+  done
+  if [ -d "$p" ]; then (cd "$p" && pwd -P); else echo "$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")"; fi
+}
+legacy_list() {  # KIND: claudeMd | skill. One path per line, de-duplicated by real path.
+  local kind="$1" p r seen=""
+  for p in "$HOME"/.claude*/CLAUDE.md "$HOME"/.claude*/skills/rex-agent; do
+    [ -e "$p" ] || continue
+    case "$kind:$p" in
+      claudeMd:*/CLAUDE.md) grep -q 'Subagents in Rex panes' "$p" 2>/dev/null || continue;;
+      skill:*/skills/rex-agent) [ -d "$p" ] || continue;;
+      *) continue;;
+    esac
+    r="$(real_path "$p")"
+    case "
+$seen
+" in *"
+$r
+"*) continue;; esac
+    seen="$seen
+$r"
+    echo "$p"
+  done
+}
+have() { command -v "$1" >/dev/null 2>&1 && echo true || echo false; }
+cmd_doctor() {
+  [ "${1:---json}" = "--json" ] || die "usage: rex-agent doctor [--json]"
+  command -v jq >/dev/null || die "jq is required"
+  local cfg exists=false bin="$HOME/.local/bin/rex-agent" link=""
+  cfg="$(cfg_path)"; [ -f "$cfg" ] && exists=true
+  [ -L "$bin" ] && link="$bin"
+  jq -n --arg version "$VERSION" --argjson rex "$(have rex)" --argjson jq true --argjson claude "$(have claude)" \
+    --argjson wt "$(have wt)" --argjson gh "$(have gh)" --argjson inRex "$([ -n "${REX_BLOCK:-}" ] && echo true || echo false)" \
+    --arg path "$cfg" --argjson exists "$exists" \
+    --arg md "$(legacy_list claudeMd)" --arg sk "$(legacy_list skill)" --arg link "$link" '
+    def lines: split("\n") | map(select(. != ""));
+    {version: $version, rex: $rex, jq: $jq, claude: $claude, wt: $wt, gh: $gh, inRex: $inRex,
+     config: {path: $path, exists: $exists},
+     legacy: {claudeMd: ($md | lines), skill: ($sk | lines), binLink: (if $link == "" then null else $link end)}}'
+}
+
+case "${1:-}" in
+  version|--version) echo "$VERSION"; exit 0;;
+  config) shift; cmd_config "$@"; exit 0;;
+  doctor) shift; cmd_doctor "$@"; exit 0;;
+esac
+
+root="${REX_AGENT_DIR:-$(cfg_get dir)}"
+need_task() { [ -n "${1:-}" ] || die "give a task name"; [ -d "$root/$1" ] || die "no such task: $1"; }
+pane_alive() { [ -n "$1" ] && rex block ls --json 2>/dev/null | grep -q "\"$1\""; }
+tail_pane() { rex capture -b "$1" --trim 2>/dev/null | grep -v '^[[:space:]]*$' | tail -25; }
+last_event() { tail -1 "$1/events" 2>/dev/null | cut -d' ' -f2; }
+state_of() {  # one word for a task folder
+  local d="$1" b last; b="$(cat "$d/block" 2>/dev/null || true)"; last="$(last_event "$d")"
+  if   [ "$last" = end ]; then echo ended
+  elif ! pane_alive "$b"; then echo pane-gone
+  elif [ "$last" = stop ] && [ -s "$d/report.md" ]; then echo report
+  elif [ "$last" = stop ]; then echo stopped-without-report
+  elif [ "$last" = attention ]; then echo needs-attention
+  elif [ -n "$last" ]; then echo working
+  else echo starting; fi
+}
+
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+
+case "$cmd" in
+spawn)
+  task=""; model=""; brief=""; cwd="$PWD"; split="below"; ratio=""; block="${REX_BLOCK:-}"; dowait=0; extra=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --task) task="$2"; shift 2;;   --model) model="$2"; shift 2;;
+      --brief) brief="$2"; shift 2;; --cwd) cwd="$2"; shift 2;;
+      --split) split="$2"; shift 2;; --ratio) ratio="$2"; shift 2;;
+      --block) block="$2"; shift 2;; --wait) dowait=1; shift;;
+      --) shift; extra=("$@"); break;;
+      *) die "unknown option: $1";;
+    esac
+  done
+  [ -n "$task" ] || die "--task is required"
+  [[ "$task" =~ ^[A-Za-z0-9._-]+$ ]] || die "task name may hold only letters, digits, . _ -"
+  [ -n "$model" ] || die "--model is required (haiku, sonnet, opus or a full model id)"
+  [ -f "$brief" ] || die "--brief must name an existing file"
+  [ -d "$cwd" ] || die "--cwd is not a directory: $cwd"
+  [ -n "$block" ] || die "not in a Rex pane: REX_BLOCK is unset and no --block given"
+  pane_alive "$block" || die "anchor pane not found: $block"
+  case "$split" in below|right|above|left) ;; *) die "--split must be below, right, above or left";; esac
+  case "$root" in /tmp/*|/private/tmp/*) die "refusing to keep task files under /tmp";; esac
+  case "$root" in *"'"*|*'"'*) die "task folder path may not hold quotes: $root";; esac
+  command -v jq >/dev/null || die "jq is required"
+  command -v claude >/dev/null || die "claude is not on PATH"
+
+  dir="$root/$task"
+  if [ -f "$dir/block" ] && pane_alive "$(cat "$dir/block")"; then
+    die "task $task already has a live pane ($(cat "$dir/block")); close it or pick another name"
+  fi
+  mkdir -p "$dir"
+  rm -f "$dir"/{events,seen,report.md,block}
+  [ "$brief" -ef "$dir/brief.md" ] || cp "$brief" "$dir/brief.md"
+
+  # Every hook appends "<time> <kind>" to events. attention is skipped when the
+  # last event is already stop or attention (the idle reminder after a finished turn).
+  jq -n --arg e "$dir/events" --arg q "'" '
+    def log(k): "echo \"$(date +%FT%T) \(k)\" >> \($q)\($e)\($q)";
+    def once(k): "case \"$(tail -1 \($q)\($e)\($q) 2>/dev/null)\" in *stop|*attention) ;; *) \(log(k));; esac";
+    def h(c): [{hooks: [{type: "command", command: c}]}];
+    {hooks: {
+      SessionStart:     h(log("start")),
+      UserPromptSubmit: h(log("prompt")),
+      PreToolUse:       [{matcher: "AskUserQuestion", hooks: [{type: "command", command: log("attention")}]}],
+      Notification:     h(once("attention")),
+      Stop:             h(log("stop")),
+      SessionEnd:       h(log("end"))
+    }}' > "$dir/settings.json"
+
+  prompt="You are a subagent running in your own Rex pane; the person may watch and type to you here. Read $dir/brief.md and follow it. When you have finished, write your final report to $dir/report.md: the session that started you reads that file, not this pane. Do not open Rex panes for subagents of your own."
+
+  args=(--model "$model" --settings "$dir/settings.json" --name "agent:$task")
+  [ ${#extra[@]} -gt 0 ] && args+=("${extra[@]}")
+  rexargs=(-b "$block" --split="$split" -c "$cwd" --label "agent:$task" --focus=false --json)
+  [ -n "$ratio" ] && rexargs+=(--ratio "$ratio")
+  [ -n "${CLAUDE_CONFIG_DIR:-}" ] && rexargs+=(--env CLAUDE_CONFIG_DIR)
+  rexargs+=(--env REX_AGENT_CHILD=1)
+
+  out="$(rex split "${rexargs[@]}" -- claude "${args[@]}" "$prompt")" || die "rex split failed: $out"
+  new="$(printf '%s' "$out" | jq -r '.block_ids[0] // empty')"
+  [ -n "$new" ] || die "rex split gave no block id: $out"
+  printf '%s\n' "$new" > "$dir/block"
+  date +%s > "$dir/spawned"
+  echo "task:   $task"
+  echo "model:  $model"
+  echo "block:  $new"
+  echo "report: $dir/report.md"
+  [ "$dowait" = 1 ] && exec "$0" wait "$task"
+  exit 0
+  ;;
+
+wait)
+  task="${1:-}"; need_task "$task"; shift
+  timeout=3600; start_timeout=45; rearm=0; events=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --timeout) timeout="$2"; shift 2;; --start-timeout) start_timeout="$2"; shift 2;;
+      --rearm) rearm=1; shift;; *) die "unknown option: $1";;
+    esac
+  done
+  dir="$root/$task"; block="$(cat "$dir/block" 2>/dev/null || true)"
+  [ -n "$block" ] || die "task $task has no recorded pane"
+  events="$dir/events"
+  count() { [ -f "$events" ] && wc -l < "$events" | tr -d ' ' || echo 0; }
+  [ "$rearm" = 1 ] && count > "$dir/seen"
+  seen="$(cat "$dir/seen" 2>/dev/null || echo 0)"
+  spawned="$(cat "$dir/spawned" 2>/dev/null || date +%s)"
+  begin=$SECONDS; i=0; hit=""
+  while :; do
+    # the first stop, attention or end after the lines already reported
+    hit="$(awk -v s="$seen" 'NR > s && ($2 == "stop" || $2 == "attention" || $2 == "end") { print NR, $2; exit }' "$events" 2>/dev/null || true)"
+    [ -n "$hit" ] && break
+    if [ $((i % 5)) -eq 0 ] && ! pane_alive "$block"; then
+      echo "status: pane-gone"; echo "block: $block"
+      if [ -s "$dir/report.md" ]; then echo "--- report"; cat "$dir/report.md"; fi
+      exit 4
+    fi
+    if [ "$(count)" -eq 0 ] && [ $(( $(date +%s) - spawned )) -ge "$start_timeout" ]; then
+      echo "status: not-started after ${start_timeout}s"; echo "block: $block"; echo "--- last lines of the pane"
+      tail_pane "$block"; exit 5
+    fi
+    if [ $((SECONDS - begin)) -ge "$timeout" ]; then
+      echo "status: timeout after ${timeout}s (still working)"; echo "block: $block"; exit 3
+    fi
+    sleep 1; i=$((i + 1))
+  done
+  echo "${hit%% *}" > "$dir/seen"
+  case "${hit##* }" in
+    stop)
+      if [ -s "$dir/report.md" ]; then
+        echo "status: report"; echo "block: $block"; echo "---"; cat "$dir/report.md"
+      else
+        echo "status: stopped-without-report"; echo "block: $block"; echo "--- last lines of the pane"
+        tail_pane "$block"; exit 2
+      fi;;
+    attention)
+      echo "status: needs-attention (a question or permission prompt is open in its pane)"; echo "block: $block"; echo "--- last lines of the pane"
+      tail_pane "$block"; exit 2;;
+    end)
+      echo "status: session-ended"; echo "block: $block"
+      if [ -s "$dir/report.md" ]; then echo "--- report"; cat "$dir/report.md"; fi
+      exit 4;;
+  esac
+  ;;
+
+answer)
+  task="${1:-}"; need_task "$task"; shift
+  [ $# -gt 0 ] || die "give the text to send"
+  dir="$root/$task"; block="$(cat "$dir/block" 2>/dev/null || true)"
+  pane_alive "$block" || die "pane is gone: ${block:-none}"
+  rex send -b "$block" "$*"
+  sleep 0.3
+  rex send-key -b "$block" enter
+  echo "sent to $block"
+  ;;
+
+pick)
+  task="${1:-}"; need_task "$task"; n="${2:-}"
+  [[ "$n" =~ ^[1-9]$ ]] || die "give the option number, 1 to 9"
+  block="$(cat "$root/$task/block" 2>/dev/null || true)"
+  pane_alive "$block" || die "pane is gone: ${block:-none}"
+  rex capture -b "$block" --trim | grep -q "enter to select" || die "no option picker is open in $block"
+  for ((k = 1; k < n; k++)); do rex send-key -b "$block" down; sleep 0.15; done
+  rex send-key -b "$block" enter
+  echo "picked option $n in $block"
+  ;;
+
+status)
+  task="${1:-}"; need_task "$task"; dir="$root/$task"; block="$(cat "$dir/block" 2>/dev/null || true)"
+  echo "task:   $task"
+  echo "block:  ${block:-none}"
+  echo "state:  $(state_of "$dir")"
+  echo "turns:  $(grep -c ' stop$' "$dir/events" 2>/dev/null || echo 0)"
+  echo "report: $( [ -s "$dir/report.md" ] && echo "$dir/report.md" || echo none )"
+  ;;
+
+list)
+  [ -d "$root" ] || exit 0
+  for d in "$root"/*/; do
+    [ -f "$d/brief.md" ] || continue
+    printf '%-24s %-24s %s\n' "$(basename "$d")" "$(state_of "${d%/}")" "$(cat "$d/block" 2>/dev/null || echo -)"
+  done
+  ;;
+
+close)
+  task="${1:-}"; need_task "$task"; block="$(cat "$root/$task/block" 2>/dev/null || true)"
+  [ -n "$block" ] || die "task $task has no recorded pane"
+  if pane_alive "$block"; then rex block close "$block" && echo "closed $block"; else echo "already closed: $block"; fi
+  ;;
+
+help|--help|-h|"") awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0";;
+*) die "unknown command: $cmd (try: rex-agent help)";;
+esac

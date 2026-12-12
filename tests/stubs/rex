@@ -1,0 +1,8 @@
+#!/bin/bash
+# Test stub for rex: logs each call (one line) to $REX_STUB_LOG and fakes the few answers rex-agent reads.
+[ -n "${REX_STUB_LOG:-}" ] && echo "$*" >> "$REX_STUB_LOG"
+case "$1" in
+  split) echo '{"block_ids":["block:stub-1"]}';;
+  block) [ "${2:-}" = ls ] && echo '{"blocks":[{"block_id":"block:stub-1"}]}';;
+esac
+exit 0

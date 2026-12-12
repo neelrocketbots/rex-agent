@@ -1,0 +1,3 @@
+#!/bin/bash
+# Test stub for claude: only has to exist on PATH.
+exit 0
