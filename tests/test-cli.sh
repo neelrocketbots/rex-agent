@@ -235,6 +235,24 @@ check "answer: an older report.prev.md is overwritten" grep -q 'round-2 report' 
 check "answer: send and Enter reached the pane" grep -q 'send-key -b block:stub-1 enter' "$REX_STUB_LOG"
 unset REX_AGENT_DIR
 
+# a stale report must not pass for this run's report
+sfile="$rdir/stale.md"; echo "old run" > "$sfile"; touch -t 202001010000 "$sfile"
+"$CLI" spawn --task st --model haiku --brief "$brief" --report "$sfile" >/dev/null 2>&1
+st="$("$CLI" root)/st"
+printf 'T start\nT prompt\nT stop\n' > "$st/events"
+check_exit "stale: pre-existing report plus a stop exits 2" 2 "$CLI" wait st --timeout 5
+check "stale: status says none" bash -c "'$CLI' status st | grep -qF 'report: none'"
+echo "fresh" > "$sfile"
+printf 'T stop\n' >> "$st/events"
+check_exit "stale: written after spawn exits 0" 0 "$CLI" wait st --timeout 5
+"$CLI" answer st "again" >/dev/null 2>&1
+echo "round 2 stale" > "$st/report.md"; touch -t 202001010000 "$st/report.md"
+printf 'T stop\n' >> "$st/events"
+export REX_AGENT_DIR="$(dirname "$st")"
+check "stale: default report older than the answer does not pass" bash -c "'$CLI' wait st --timeout 5 | grep -q stopped-without-report"
+unset REX_AGENT_DIR
+"$CLI" close st >/dev/null 2>&1
+
 # guide
 g="$("$CLI" guide 2>&1)"; rc=$?
 check_eq "guide exits 0" 0 "$rc"

@@ -19,6 +19,7 @@
 #                                   with no new report.md reads as a question
 #   rex-agent pick   NAME N         choose option N in an open option picker
 #   rex-agent status NAME
+#   rex-agent summary               the settings and open tasks as the person sees them
 #   rex-agent list
 #   rex-agent close  NAME [--keep]  close the pane and delete the task's folder (read or relay
 #                                   the report first); --keep leaves the folder
@@ -287,11 +288,19 @@ report_of() {  # the file this task's report goes to
   local p; p="$(cat "$1/reportpath" 2>/dev/null || true)"
   if [ -n "$p" ]; then echo "$p"; else echo "$1/report.md"; fi
 }
+report_ready() {  # DIR: the report exists, is not empty and is not older than the spawn or the last answer
+  local f m; f="$(report_of "$1")"
+  [ -s "$f" ] || return 1
+  for m in "$1/spawned" "$1/answered"; do
+    [ -e "$m" ] && [ "$m" -nt "$f" ] && return 1
+  done
+  return 0
+}
 state_of() {  # one word for a task folder
   local d="$1" b last; b="$(cat "$d/block" 2>/dev/null || true)"; last="$(last_event "$d")"
   if   [ "$last" = end ]; then echo ended
   elif ! pane_alive "$b"; then echo pane-gone
-  elif [ "$last" = stop ] && [ -s "$(report_of "$d")" ]; then echo report
+  elif [ "$last" = stop ] && report_ready "$d"; then echo report
   elif [ "$last" = stop ]; then echo stopped-without-report
   elif [ "$last" = attention ]; then echo needs-attention
   elif [ -n "$last" ]; then echo working
@@ -427,7 +436,7 @@ wait)
     [ -n "$hit" ] && break
     if [ $((i % 5)) -eq 0 ] && ! pane_alive "$block"; then
       echo "status: pane-gone"; echo "block: $block"
-      if [ -s "$rpt" ]; then echo "--- report"; cat "$rpt"; fi
+      if report_ready "$dir"; then echo "--- report"; cat "$rpt"; fi
       exit 4
     fi
     if [ "$(count)" -eq 0 ] && [ $(( $(date +%s) - spawned )) -ge "$start_timeout" ]; then
@@ -442,7 +451,7 @@ wait)
   echo "${hit%% *}" > "$dir/seen"
   case "${hit##* }" in
     stop)
-      if [ -s "$rpt" ]; then
+      if report_ready "$dir"; then
         echo "status: report"; echo "block: $block"; echo "---"; cat "$rpt"
       else
         echo "status: stopped-without-report"; echo "block: $block"; echo "--- last lines of the pane"
@@ -453,7 +462,7 @@ wait)
       tail_pane "$block"; exit 2;;
     end)
       echo "status: session-ended"; echo "block: $block"
-      if [ -s "$rpt" ]; then echo "--- report"; cat "$rpt"; fi
+      if report_ready "$dir"; then echo "--- report"; cat "$rpt"; fi
       exit 4;;
   esac
   ;;
@@ -466,6 +475,7 @@ answer)
   # the next stop must bring a new report.md; an old one must not pass for it
   rpt="$(report_of "$dir")"
   [ -f "$rpt" ] && mv -f "$rpt" "$dir/report.prev.md"
+  touch "$dir/answered"
   rex send -b "$block" "$*"
   sleep 0.3
   rex send-key -b "$block" enter
@@ -490,7 +500,44 @@ status)
   echo "state:  $(state_of "$dir")"
   echo "turns:  $(grep -c ' stop$' "$dir/events" 2>/dev/null || echo 0)"
   rpt="$(report_of "$dir")"
-  echo "report: $( [ -s "$rpt" ] && echo "$rpt" || echo none )"
+  echo "report: $( report_ready "$dir" && echo "$rpt" || echo none )"
+  ;;
+
+summary)
+  [ $# -eq 0 ] || die "usage: rex-agent summary"
+  m="$(cfg_get mode)"
+  case "$(cfg_source mode)" in env) src="set by REX_AGENT_MODE";; file) src="set in the config file";; *) src="the default";; esac
+  case "$m" in
+    auto) echo "Pane subagents are on auto ($src): implementers, reviewers and long work"; echo "run in panes; quick lookups stay in-process.";;
+    always) echo "Pane subagents are on always ($src): every subagent runs in a pane.";;
+    off) echo "Pane subagents are off ($src): subagents run in-process unless you ask for a pane.";;
+  esac
+  echo
+  tdir="$root"; case "$tdir" in "$HOME"/*) tdir="~/${tdir#"$HOME"/}";; esac
+  echo "worktrees $(cfg_get worktrees) · parallel $(cfg_get parallel) · afterReview $(cfg_get afterReview) · lean $(cfg_get lean) · task files in $tdir"
+  echo
+  rows=""; finished=0; w=4
+  if [ -d "$root" ]; then
+    for d in "$root"/*/; do
+      [ -f "$d/brief.md" ] || continue
+      st="$(state_of "${d%/}")"; nm="$(basename "$d")"
+      bl="$(cat "$d/block" 2>/dev/null || true)"; bl="${bl#block:}"
+      if [ -n "$bl" ]; then bl="block:$(printf '%s' "$bl" | cut -c1-8)"; else bl="-"; fi
+      rows="$rows$nm $st $bl
+"
+      [ ${#nm} -gt "$w" ] && w=${#nm}
+      case "$st" in ended|pane-gone) finished=1;; esac
+    done
+  fi
+  if [ -z "$rows" ]; then
+    echo "No panes open."
+  else
+    printf '%-*s  %-9s  %s\n' "$w" Task State Pane
+    printf '%s' "$rows" | while read -r nm st bl; do printf '%-*s  %-9s  %s\n' "$w" "$nm" "$st" "$bl"; done
+  fi
+  [ "$finished" = 0 ] || { echo; echo "Run rex-agent clean to remove finished tasks."; }
+  echo
+  echo "Switch with /rex-agent:rex-agent auto|always|off"
   ;;
 
 list)

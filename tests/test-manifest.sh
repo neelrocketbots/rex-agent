@@ -35,6 +35,12 @@ check "panes guide mentions --full and --report" bash -c "grep -qF -e '--full' '
 check "panes guide no longer claims 10-25% more input" bash -c "! grep -q '10-25%' '$REPO_ROOT/guide/panes.md'"
 check "help mentions lean" bash -c "'$CLI' help | grep -q lean"
 check "README settings table lists lean" grep -q '^| `lean`' "$REPO_ROOT/README.md"
+check "panes guide has What to say" grep -q '^## What to say' "$REPO_ROOT/guide/panes.md"
+check "panes guide has the spawn line format" grep -qF 'Running it in a pane so you can watch (' "$REPO_ROOT/guide/panes.md"
+check "project guide has the task table" grep -q '^### The task table' "$REPO_ROOT/guide/project.md"
+check "project guide table header" grep -qF 'Task  Issue    Depends on  Base branch               State' "$REPO_ROOT/guide/project.md"
+check "status case runs CLI summary" grep -qF 'CLI summary' "$REPO_ROOT/commands/rex-agent.md"
+check "help mentions summary" bash -c "'$CLI' help | grep -q 'rex-agent summary'"
 check "help mentions guide" bash -c "'$CLI' help | grep -q 'rex-agent guide'"
 
 check "LICENSE is Apache" grep -q 'Apache License' "$REPO_ROOT/LICENSE"
