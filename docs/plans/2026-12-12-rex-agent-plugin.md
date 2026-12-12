@@ -170,6 +170,39 @@ Contents:
 - [ ] **Step 4: Run `bash tests/run.sh`.** Expected: all pass.
 - [ ] **Step 5: Commit** with subject `feat: add plugin manifest, commands and readme`.
 
+### Task 7: Trust check before spawning
+
+Added 2026-12-12 at the person's request: a pane started in a folder Claude Code does not trust stops at the trust prompt.
+
+**Files:**
+- Modify: `bin/rex-agent` (new `trusted` and `trust` subcommands, a pre-check in `spawn`, one field in `doctor`, help lines)
+- Create: `tests/test-trust.sh`
+- Modify: `README.md` (CLI table rows for `trusted` and `trust`, and a short "Trust prompt" section)
+
+**Interfaces:**
+- Consumes: the CLI and test harness from Tasks 1-2.
+- Produces:
+  - The state file is `$CLAUDE_CONFIG_DIR/.claude.json` when `CLAUDE_CONFIG_DIR` is set, else `$HOME/.claude.json`. A folder is trusted when `.projects[P].hasTrustDialogAccepted` is `true` for P equal to the folder's physical absolute path (`cd DIR && pwd -P`) or any parent of it.
+  - `rex-agent trusted DIR`: exit 0 and print `trusted (PATH)` naming the folder that carries the flag; exit 1 and print `not trusted`; exit 3 and print `unknown` when the state file is missing, unreadable, not JSON, or `jq` is absent. A DIR that does not exist: exit 64.
+  - `rex-agent trust DIR`: sets the flag for DIR's physical path, keeping every other key of the file, by writing a temp file beside it and renaming it over the original with mode 600. Prints `trusted DIR in FILE`. Exit 1 when the state file does not exist ("start claude once first") or is not valid JSON; the file is then left untouched. Exit 64 when DIR does not exist.
+  - `spawn`: before `rex split`, checks the pane's directory (`--cwd`, else the current folder). On `not trusted` it exits 6 without creating a pane, with one stderr line naming the folder, the state file and the fix (`rex-agent trust DIR`, or start claude there once). `unknown` and `trusted` continue. `--no-trust-check` skips the check.
+  - `doctor --json` gains `"trust":{"file":PATH,"cwd":true|false|null}` (null for unknown), in both the jq and the no-jq path.
+
+- [ ] **Step 1: Write the failing tests** in `tests/test-trust.sh` (state files are written under the test's HOME):
+  - no state file: `trusted .` exits 3
+  - a state file trusting the parent of DIR: `trusted DIR` exits 0 and names the parent
+  - a state file with `hasTrustDialogAccepted: false` for DIR and nothing for its parents: exits 1
+  - `CLAUDE_CONFIG_DIR` set: the file under it is read, not `$HOME/.claude.json`
+  - `trust DIR`: afterwards `trusted DIR` exits 0, an unrelated top-level key and an unrelated project entry in the file are unchanged, and the file is valid JSON
+  - `trust DIR` with no state file exits 1 and creates no file; with a file containing `not json` exits 1 and leaves the bytes unchanged
+  - `trusted` and `trust` on a missing folder exit 64
+  - `spawn` into an untrusted `--cwd` exits 6 and the stub `rex` log has no `split` line; with `--no-trust-check` it reaches `split`; with no state file it reaches `split`
+  - `doctor --json` has `.trust.file` and a `.trust.cwd` that is true, false or null
+- [ ] **Step 2: Run `bash tests/run.sh`.** Expected: the new checks fail.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run `bash tests/run.sh`.** Expected: all pass. The existing spawn tests must still pass (their HOME has no state file, so the check is `unknown`).
+- [ ] **Step 5: Commit** with subject `feat: check folder trust before spawning`.
+
 ### Task 5: Skills, with skill-creator (controller, not delegated)
 
 **Files:**
