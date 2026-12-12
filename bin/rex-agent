@@ -143,20 +143,28 @@ $r"
   done
 }
 have() { command -v "$1" >/dev/null 2>&1 && echo true || echo false; }
-cmd_doctor() {
+jstr() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
+jlist() {  # newline-separated paths -> JSON array; no jq needed
+  local out="" p
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    out="$out${out:+,}$(jstr "$p")"
+  done <<EOF
+$1
+EOF
+  printf '[%s]' "$out"
+}
+cmd_doctor() {  # built with printf, not jq: doctor must work, and report jq false, without it
   [ "${1:---json}" = "--json" ] || die "usage: rex-agent doctor [--json]"
-  command -v jq >/dev/null || die "jq is required"
-  local cfg exists=false bin="$HOME/.local/bin/rex-agent" link=""
+  local cfg exists=false bin="$HOME/.local/bin/rex-agent" link=null
   cfg="$(cfg_path)"; [ -f "$cfg" ] && exists=true
-  [ -L "$bin" ] && link="$bin"
-  jq -n --arg version "$VERSION" --argjson rex "$(have rex)" --argjson jq true --argjson claude "$(have claude)" \
-    --argjson wt "$(have wt)" --argjson gh "$(have gh)" --argjson inRex "$([ -n "${REX_BLOCK:-}" ] && echo true || echo false)" \
-    --arg path "$cfg" --argjson exists "$exists" \
-    --arg md "$(legacy_list claudeMd)" --arg sk "$(legacy_list skill)" --arg link "$link" '
-    def lines: split("\n") | map(select(. != ""));
-    {version: $version, rex: $rex, jq: $jq, claude: $claude, wt: $wt, gh: $gh, inRex: $inRex,
-     config: {path: $path, exists: $exists},
-     legacy: {claudeMd: ($md | lines), skill: ($sk | lines), binLink: (if $link == "" then null else $link end)}}'
+  [ -L "$bin" ] && link="$(jstr "$bin")"
+  printf '{"version":%s,"rex":%s,"jq":%s,"claude":%s,"wt":%s,"gh":%s,"inRex":%s,' \
+    "$(jstr "$VERSION")" "$(have rex)" "$(have jq)" "$(have claude)" "$(have wt)" "$(have gh)" \
+    "$([ -n "${REX_BLOCK:-}" ] && echo true || echo false)"
+  printf '"config":{"path":%s,"exists":%s},' "$(jstr "$cfg")" "$exists"
+  printf '"legacy":{"claudeMd":%s,"skill":%s,"binLink":%s}}\n' \
+    "$(jlist "$(legacy_list claudeMd)")" "$(jlist "$(legacy_list skill)")" "$link"
 }
 
 case "${1:-}" in

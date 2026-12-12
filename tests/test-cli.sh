@@ -55,3 +55,11 @@ check_exit "spawn succeeds" 0 "$CLI" spawn --task t1 --model haiku --brief "$bri
 check "split gets REX_AGENT_CHILD" grep -q 'split.*--env REX_AGENT_CHILD=1' "$REX_STUB_LOG"
 check "task folder under config dir" test -f "$("$CLI" config get dir)/t1/brief.md"
 check_exit "second spawn of live task refused" 64 "$CLI" spawn --task t1 --model haiku --brief "$brief"
+
+# doctor must still answer when jq is missing (it is the tool that reports that)
+nojq_bin="$TEST_DIR/nojq-bin"; mkdir -p "$nojq_bin"
+for tool in dirname basename readlink grep sed cat; do ln -sf "$(command -v $tool)" "$nojq_bin/$tool"; done
+nojq() { PATH="$nojq_bin" "$CLI" doctor --json; }
+check_exit "doctor without jq exits 0" 0 nojq
+check_eq "doctor without jq reports jq false" false "$(nojq 2>/dev/null | jq -r .jq)"
+check_eq "doctor without jq keeps shape" true "$(nojq 2>/dev/null | jq '(.config.path | type) == "string" and (.legacy.claudeMd | type) == "array" and (.legacy | has("binLink"))')"
