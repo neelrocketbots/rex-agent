@@ -51,7 +51,7 @@ unset REX_AGENT_DIR
 
 # colour: only for a terminal, or when forced
 esc="$(printf '\033')"
-mk col-1 block:stub-1 prompt
+export REX_AGENT_DIR="$t"; mk col-1 block:stub-1 prompt
 check "summary: no colour codes when piped" bash -c '! grep -q "$2" <<<"$1"' _ "$("$CLI" summary)" "$esc"
 check "summary: REX_AGENT_COLOR=always colours the state" grep -q "$esc\[" <<<"$(REX_AGENT_COLOR=always "$CLI" summary)"
 check "summary: columns keep their width with colour" grep -qE '^Task +State +Pane$' <<<"$(REX_AGENT_COLOR=always "$CLI" summary)"
