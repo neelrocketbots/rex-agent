@@ -1,0 +1,35 @@
+#!/bin/bash
+# SessionStart hook: tells Claude how to run subagents in Rex panes.
+# Prints one JSON object, or nothing. Never exits non-zero.
+
+[ -n "${REX_BLOCK:-}" ] || exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+
+root="$(cd "${0%/*}/.." 2>/dev/null && pwd)" || exit 0
+cli="$root/bin/rex-agent"
+[ -x "$cli" ] || exit 0
+
+emit() {
+  jq -n --arg t "$1" '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$t}}' 2>/dev/null
+  exit 0
+}
+
+if [ "${REX_AGENT_CHILD:-}" = "1" ]; then
+  emit 'You are a subagent running in a Rex pane (rex-agent plugin). Do not open panes and do not run rex-agent spawn. If you need a subagent yourself, use the in-process Agent tool.'
+fi
+
+mode="$("$cli" config get mode 2>/dev/null)" || exit 0
+worktrees="$("$cli" config get worktrees 2>/dev/null)" || exit 0
+
+case "$mode" in
+  auto) text='Rex pane subagents (rex-agent plugin, mode: auto). You are in a Rex terminal. When you are about to spawn a subagent, run it as its own claude session in a Rex pane, following the rex-agent skill, if it is an implementer, a reviewer, long-running work, or anything that may need to ask the person a question. Use the in-process Agent tool for a quick lookup and for a fan-out of more than three agents. Say which you used and why. "In a pane" or "natively" in the person'"'"'s request overrides this for that request. CLI: {CLI}';;
+  always) text='Rex pane subagents (rex-agent plugin, mode: always). You are in a Rex terminal. Run every subagent as its own claude session in a Rex pane, following the rex-agent skill, unless the person says "natively" in the request. Say that you did. CLI: {CLI}';;
+  *) exit 0;;
+esac
+
+text="${text//\{CLI\}/$cli}"
+if [ "$worktrees" = "on" ]; then
+  text="$text
+Before running subagent-driven-development from a project branch, read the rex-agent:project-run skill: each task's implementer works in its issue's own worktree."
+fi
+emit "$text"
