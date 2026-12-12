@@ -1,6 +1,8 @@
 #!/bin/bash
 # Test stub for rex: logs each call (one line) to $REX_STUB_LOG and fakes the few answers rex-agent reads.
 [ -n "${REX_STUB_LOG:-}" ] && echo "$*" >> "$REX_STUB_LOG"
+# the last argument of a split is the launch prompt; keep it whole for tests
+if [ "$1" = split ] && [ -n "${REX_STUB_LOG:-}" ]; then for last; do :; done; printf '%s' "$last" > "$REX_STUB_LOG.prompt"; fi
 case "$1" in
   split) echo '{"block_ids":["block:stub-1"]}';;
   block) [ "${2:-}" = ls ] && echo '{"blocks":[{"block_id":"block:stub-1"}]}';;

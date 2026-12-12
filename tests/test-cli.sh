@@ -25,7 +25,12 @@ check_eq "env overrides file" always "$(REX_AGENT_MODE=always "$CLI" config get 
 check_eq "show --json reports env source" env "$(REX_AGENT_MODE=always "$CLI" config show --json | jq -r .mode.source)"
 check_eq "show --json reports file source" file "$("$CLI" config show --json | jq -r .mode.source)"
 check_eq "show --json reports default source" default "$("$CLI" config show --json | jq -r .parallel.source)"
-check_eq "show --json has five keys" 5 "$("$CLI" config show --json | jq 'length')"
+check_eq "show --json has six keys" 6 "$("$CLI" config show --json | jq 'length')"
+check_eq "default lean" on "$("$CLI" config get lean 2>&1)"
+check_exit "bad lean value" 64 "$CLI" config set lean maybe
+check_eq "REX_AGENT_LEAN=off overrides" off "$(REX_AGENT_LEAN=off "$CLI" config get lean 2>&1)"
+check_eq "REX_AGENT_LEAN=banana: default on" on "$(REX_AGENT_LEAN=banana "$CLI" config get lean 2>/dev/null)"
+check "REX_AGENT_LEAN=banana: warns" bash -c "REX_AGENT_LEAN=banana '$CLI' config get lean 2>&1 >/dev/null | grep -q banana"
 
 check_exit "bad mode value" 64 "$CLI" config set mode sometimes
 check_exit "bad parallel value" 64 "$CLI" config set parallel 4
@@ -62,7 +67,7 @@ check_exit "show --json with bad file values exits 0" 0 "$CLI" config show --jso
 check_eq "show --json: bad parallel is the default" 3 "$("$CLI" config show --json 2>/dev/null | jq .parallel.value)"
 check_eq "show --json: bad parallel source is default" default "$("$CLI" config show --json 2>/dev/null | jq -r .parallel.source)"
 check_eq "show --json: bad worktrees is the default" on "$("$CLI" config show --json 2>/dev/null | jq -r .worktrees.value)"
-check_eq "show --json: still five keys" 5 "$("$CLI" config show --json 2>/dev/null | jq length)"
+check_eq "show --json: still six keys" 6 "$("$CLI" config show --json 2>/dev/null | jq length)"
 echo '{"parallel":2}' > "$cfg"
 check_eq "good file value still wins" 2 "$("$CLI" config get parallel 2>&1)"
 rm -f "$cfg"
@@ -116,6 +121,64 @@ check_exit "spawn succeeds" 0 "$CLI" spawn --task t1 --model haiku --brief "$bri
 check "split gets REX_AGENT_CHILD" grep -q 'split.*--env REX_AGENT_CHILD=1' "$REX_STUB_LOG"
 check "task folder under config dir" test -f "$("$CLI" root)/t1/brief.md"
 check_exit "second spawn of live task refused" 64 "$CLI" spawn --task t1 --model haiku --brief "$brief"
+
+# lean panes: which claude flags reach the split
+leanflags() { grep -c -e '--disable-slash-commands --strict-mcp-config' "$REX_STUB_LOG" | tr -d ' '; }
+lcount=0
+spawn_log() { lcount=$((lcount + 1)); lt="lt$lcount"; : > "$REX_STUB_LOG"; "$CLI" spawn --task "$lt" --model haiku --brief "$brief" "$@" >/dev/null 2>&1; }
+spawn_log; check_eq "lean: default spawn passes both flags" 1 "$(leanflags)"
+spawn_log --full; check_eq "lean: --full passes neither" 0 "$(grep -c -e '--disable-slash-commands\|--strict-mcp-config' "$REX_STUB_LOG" | tr -d ' ')"
+"$CLI" config set lean off >/dev/null 2>&1
+spawn_log; check_eq "lean: config off passes neither" 0 "$(grep -c -e '--disable-slash-commands\|--strict-mcp-config' "$REX_STUB_LOG" | tr -d ' ')"
+spawn_log --lean; check_eq "lean: config off plus --lean passes both" 1 "$(leanflags)"
+"$CLI" config set lean on >/dev/null 2>&1
+: > "$REX_STUB_LOG"; REX_AGENT_LEAN=off "$CLI" spawn --task lt-e1 --model haiku --brief "$brief" >/dev/null 2>&1
+check_eq "lean: REX_AGENT_LEAN=off passes neither" 0 "$(grep -c -e '--disable-slash-commands\|--strict-mcp-config' "$REX_STUB_LOG" | tr -d ' ')"
+: > "$REX_STUB_LOG"; REX_AGENT_LEAN=banana "$CLI" spawn --task lt-e2 --model haiku --brief "$brief" >/dev/null 2>&1
+check_eq "lean: invalid value falls back to on" 1 "$(leanflags)"
+spawn_log -- --effort low
+check "lean: args after -- still pass through" grep -q -e '--strict-mcp-config --effort low' "$REX_STUB_LOG"
+words="$(wc -w < "$REX_STUB_LOG.prompt" | tr -d ' ')"
+check "launch prompt is at most 60 words ($words)" test "$words" -le 60
+check "launch prompt names the default report file" grep -qF "$("$CLI" root)/$lt/report.md" "$REX_STUB_LOG.prompt"
+check "launch prompt names the brief" grep -qF "$("$CLI" root)/$lt/brief.md" "$REX_STUB_LOG.prompt"
+check "launch prompt says not to open panes" grep -qi 'pane' "$REX_STUB_LOG.prompt"
+
+# --report FILE: one report file chosen by the caller
+rdir="$TEST_DIR/reports"; mkdir -p "$rdir"; rfile="$rdir/r1.md"
+out="$("$CLI" spawn --task rp --model haiku --brief "$brief" --report "$rfile" 2>&1)"; rc=$?
+check_eq "report: spawn exits 0" 0 "$rc"
+check "report: spawn output names the file" grep -qF "report: $rfile" <<<"$out"
+check "report: launch prompt names the file" grep -qF "$rfile" "$REX_STUB_LOG.prompt"
+words="$(wc -w < "$REX_STUB_LOG.prompt" | tr -d ' ')"
+check "report: launch prompt at most 60 words ($words)" test "$words" -le 60
+check "report: reportpath remembered" grep -qxF "$rfile" "$("$CLI" root)/rp/reportpath"
+check "report: status shows none before it is written" bash -c "'$CLI' status rp | grep -qF 'report: none'"
+rt="$("$CLI" root)/rp"
+printf 'T start\nT prompt\nT stop\n' > "$rt/events"
+check_exit "report: stop with the file missing exits 2" 2 "$CLI" wait rp --timeout 5
+echo "the report" > "$rfile"
+printf 'T stop\n' >> "$rt/events"
+check_exit "report: stop with the file written exits 0" 0 "$CLI" wait rp --timeout 5
+check "report: wait prints it" bash -c "'$CLI' wait rp --rearm --timeout 1 >/dev/null 2>&1; printf 'T stop\n' >> '$rt/events'; '$CLI' wait rp --timeout 5 | grep -q 'the report'"
+check "report: status names the file once written" bash -c "'$CLI' status rp | grep -qF 'report: $rfile'"
+check_exit "report: answer exits 0" 0 "$CLI" answer rp "go on"
+check "report: answer moved it to report.prev.md in the task folder" grep -q 'the report' "$rt/report.prev.md"
+check "report: answer left no report at the path" test ! -e "$rfile"
+echo "keep me" > "$rfile"
+"$CLI" close rp >/dev/null 2>&1
+check "report: close removes the task folder" test ! -e "$rt"
+check "report: close leaves a report outside it" test -f "$rfile"
+"$CLI" spawn --task rp --model haiku --brief "$brief" >/dev/null 2>&1
+check "report: reuse without --report clears reportpath" test ! -e "$rt/reportpath"
+"$CLI" close rp >/dev/null 2>&1
+before="$(ls "$("$CLI" root)" | tr '\n' ' ')"
+check_exit "report: relative path exits 64" 64 "$CLI" spawn --task rq --model haiku --brief "$brief" --report rel/r.md
+check_exit "report: /tmp path exits 64" 64 "$CLI" spawn --task rq --model haiku --brief "$brief" --report /tmp/r.md
+check_exit "report: /private/tmp path exits 64" 64 "$CLI" spawn --task rq --model haiku --brief "$brief" --report /private/tmp/r.md
+check_exit "report: quote path exits 64" 64 "$CLI" spawn --task rq --model haiku --brief "$brief" --report "$rdir/it's.md"
+check_exit "report: missing parent exits 64" 64 "$CLI" spawn --task rq --model haiku --brief "$brief" --report "$rdir/nope/r.md"
+check_eq "report: refusals created nothing" "$before" "$(ls "$("$CLI" root)" | tr '\n' ' ')"
 
 # doctor must still answer when jq is missing (it is the tool that reports that)
 nojq_bin="$TEST_DIR/nojq-bin"; mkdir -p "$nojq_bin"

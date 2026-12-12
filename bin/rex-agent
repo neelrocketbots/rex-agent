@@ -4,8 +4,13 @@
 #
 #   rex-agent spawn --task NAME --model TIER --brief FILE [--cwd DIR]
 #                   [--split below|right|above|left] [--ratio PCT] [--block BLOCK]
-#                   [--wait] [--no-trust-check] [-- EXTRA CLAUDE ARGS]
+#                   [--report FILE] [--full | --lean] [--wait] [--no-trust-check]
+#                   [-- EXTRA CLAUDE ARGS]
 #                                   exit 6: the folder is not trusted by Claude Code
+#                                   --report FILE: the agent writes its report to FILE (absolute,
+#                                   not under /tmp, parent must exist) instead of <task>/report.md
+#                                   lean (default): the pane starts without skills, slash commands
+#                                   or MCP servers; --full loads them for this spawn
 #   rex-agent wait   NAME [--timeout SECONDS] [--start-timeout SECONDS] [--rearm]
 #                                   each wait reports the next event; --rearm skips
 #                                   events that have already happened
@@ -33,14 +38,16 @@
 #
 # Settings live in ${XDG_CONFIG_HOME:-~/.config}/rex-agent/config.json:
 #   mode auto|always|off   dir BASE-PATH   worktrees on|off   parallel 1|2|3   afterReview leave|draft-pr
-#   REX_AGENT_MODE and REX_AGENT_DIR override the file.
+#   lean on|off
+#   REX_AGENT_MODE, REX_AGENT_DIR and REX_AGENT_LEAN override the file.
 #
 # Task files live outside your repositories, one folder per project:
 # <dir>/<project>/NAME, default ~/.rex-agent/<project>/NAME. <project> is the main
 # checkout root with every non-alphanumeric character replaced by "-" (_global outside a
 # repository), so every worktree of a project shares it. REX_AGENT_DIR, when set, is the
 # exact folder, with no <project> added. "rex-agent root" prints it. Each task gets:
-#   brief.md   the brief        report.md  the subagent's final report
+#   brief.md   the brief        report.md  the subagent's final report (or the file named by
+#                               reportpath, when spawned with --report)
 #   block      its Rex block id events     one line per hook event:
 #              start, prompt, stop, attention, end
 #   seen       how many event lines wait has already reported
@@ -58,17 +65,17 @@ VERSION=0.1.0
 die() { echo "rex-agent: $*" >&2; exit 64; }
 
 # ---- config --------------------------------------------------------------
-CFG_KEYS="mode dir worktrees parallel afterReview"
+CFG_KEYS="mode dir worktrees parallel afterReview lean"
 cfg_path() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/rex-agent/config.json"; }
 cfg_default() {
   case "$1" in
     mode) echo auto;; dir) echo "$HOME/.rex-agent";;
-    worktrees) echo on;; parallel) echo 3;; afterReview) echo leave;;
+    worktrees) echo on;; parallel) echo 3;; afterReview) echo leave;; lean) echo on;;
   esac
 }
 cfg_known() { case " $CFG_KEYS " in *" $1 "*) return 0;; *) return 1;; esac; }
 cfg_env() {  # the env override of a key, if it has one
-  case "$1" in mode) echo "${REX_AGENT_MODE:-}";; dir) echo "${REX_AGENT_DIR:-}";; esac
+  case "$1" in mode) echo "${REX_AGENT_MODE:-}";; dir) echo "${REX_AGENT_DIR:-}";; lean) echo "${REX_AGENT_LEAN:-}";; esac
 }
 cfg_file() {  # the value in the file; empty when the file is missing, not JSON or lacks the key
   local f; f="$(cfg_path)"; [ -f "$f" ] || return 0
@@ -102,6 +109,7 @@ cfg_problem() {  # print why VALUE is not allowed for KEY and return 1; return 0
     worktrees) case "$2" in on|off) ;; *) echo "worktrees must be on or off"; return 1;; esac;;
     parallel) case "$2" in 1|2|3) ;; *) echo "parallel must be 1, 2 or 3"; return 1;; esac;;
     afterReview) case "$2" in leave|draft-pr) ;; *) echo "afterReview must be leave or draft-pr"; return 1;; esac;;
+    lean) case "$2" in on|off) ;; *) echo "lean must be on or off"; return 1;; esac;;
     dir) dir_problem "$2" || return 1;;
   esac
   return 0
@@ -275,11 +283,15 @@ need_task() { [ -n "${1:-}" ] || die "give a task name"; [ -d "$root/$1" ] || di
 pane_alive() { [ -n "$1" ] && rex block ls --json 2>/dev/null | grep -q "\"$1\""; }
 tail_pane() { rex capture -b "$1" --trim 2>/dev/null | grep -v '^[[:space:]]*$' | tail -25 || true; }
 last_event() { tail -1 "$1/events" 2>/dev/null | cut -d' ' -f2; }
+report_of() {  # the file this task's report goes to
+  local p; p="$(cat "$1/reportpath" 2>/dev/null || true)"
+  if [ -n "$p" ]; then echo "$p"; else echo "$1/report.md"; fi
+}
 state_of() {  # one word for a task folder
   local d="$1" b last; b="$(cat "$d/block" 2>/dev/null || true)"; last="$(last_event "$d")"
   if   [ "$last" = end ]; then echo ended
   elif ! pane_alive "$b"; then echo pane-gone
-  elif [ "$last" = stop ] && [ -s "$d/report.md" ]; then echo report
+  elif [ "$last" = stop ] && [ -s "$(report_of "$d")" ]; then echo report
   elif [ "$last" = stop ]; then echo stopped-without-report
   elif [ "$last" = attention ]; then echo needs-attention
   elif [ -n "$last" ]; then echo working
@@ -302,7 +314,7 @@ cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
 root) echo "$root";;
 spawn)
-  task=""; model=""; brief=""; cwd="$PWD"; split="below"; ratio=""; block="${REX_BLOCK:-}"; dowait=0; trustcheck=1; extra=()
+  task=""; model=""; brief=""; cwd="$PWD"; split="below"; ratio=""; block="${REX_BLOCK:-}"; dowait=0; trustcheck=1; report=""; leanopt=""; extra=()
   while [ $# -gt 0 ]; do
     case "$1" in
       --task) task="$2"; shift 2;;   --model) model="$2"; shift 2;;
@@ -310,6 +322,8 @@ spawn)
       --split) split="$2"; shift 2;; --ratio) ratio="$2"; shift 2;;
       --block) block="$2"; shift 2;; --wait) dowait=1; shift;;
       --no-trust-check) trustcheck=0; shift;;
+      --report) [ $# -ge 2 ] || die "--report needs a file"; report="$2"; shift 2;;
+      --full) leanopt=off; shift;;  --lean) leanopt=on; shift;;
       --) shift; extra=("$@"); break;;
       *) die "unknown option: $1";;
     esac
@@ -319,6 +333,12 @@ spawn)
   [ -n "$model" ] || die "--model is required (haiku, sonnet, opus or a full model id)"
   [ -f "$brief" ] || die "--brief must name an existing file"
   [ -d "$cwd" ] || die "--cwd is not a directory: $cwd"
+  if [ -n "$report" ]; then
+    case "$report" in /*) ;; *) die "--report must be an absolute path: $report";; esac
+    case "$report" in *"'"*|*'"'*) die "--report may not hold quote characters";; esac
+    if under_tmp "$report"; then die "refusing a report file under /tmp: $report"; fi
+    [ -d "$(dirname "$report")" ] || die "--report folder does not exist: $(dirname "$report")"
+  fi
   [ -n "$block" ] || die "not in a Rex pane: REX_BLOCK is unset and no --block given"
   pane_alive "$block" || die "anchor pane not found: $block"
   case "$split" in below|right|above|left) ;; *) die "--split must be below, right, above or left";; esac
@@ -340,7 +360,9 @@ spawn)
     die "task $task already has a live pane ($(cat "$dir/block")); close it or pick another name"
   fi
   mkdir -p "$dir"
-  rm -f "$dir"/{events,seen,report.md,report.prev.md,block}
+  rm -f "$dir"/{events,seen,report.md,report.prev.md,block,reportpath}
+  [ -z "$report" ] || printf '%s\n' "$report" > "$dir/reportpath"
+  rpt="${report:-$dir/report.md}"
   [ "$brief" -ef "$dir/brief.md" ] || cp "$brief" "$dir/brief.md"
 
   # Every hook appends "<time> <kind>" to events. attention is skipped when the
@@ -358,9 +380,11 @@ spawn)
       SessionEnd:       h(log("end"))
     }}' > "$dir/settings.json"
 
-  prompt="You are a subagent running in your own Rex pane; the person may watch and type to you here. Read $dir/brief.md and follow it. When you have finished, write your final report to $dir/report.md: the session that started you reads that file, not this pane. Do not open Rex panes for subagents of your own."
+  prompt="You are a subagent in a Rex pane. Read $dir/brief.md and follow it. When done, write your final report to $rpt (the caller reads only that file). A question goes in your reply, without the report. Open no panes."
 
+  [ -n "$leanopt" ] || leanopt="$(cfg_get lean)"
   args=(--model "$model" --settings "$dir/settings.json" --name "agent:$task")
+  [ "$leanopt" = on ] && args+=(--disable-slash-commands --strict-mcp-config)
   [ ${#extra[@]} -gt 0 ] && args+=("${extra[@]}")
   rexargs=(-b "$block" --split="$split" -c "$cwd" --label "agent:$task" --focus=false --json)
   [ -n "$ratio" ] && rexargs+=(--ratio "$ratio")
@@ -375,7 +399,7 @@ spawn)
   echo "task:   $task"
   echo "model:  $model"
   echo "block:  $new"
-  echo "report: $dir/report.md"
+  echo "report: $rpt"
   [ "$dowait" = 1 ] && exec "$0" wait "$task"
   exit 0
   ;;
@@ -391,7 +415,7 @@ wait)
   done
   dir="$root/$task"; block="$(cat "$dir/block" 2>/dev/null || true)"
   [ -n "$block" ] || die "task $task has no recorded pane"
-  events="$dir/events"
+  events="$dir/events"; rpt="$(report_of "$dir")"
   count() { [ -f "$events" ] && wc -l < "$events" | tr -d ' ' || echo 0; }
   [ "$rearm" = 1 ] && count > "$dir/seen"
   seen="$(cat "$dir/seen" 2>/dev/null || echo 0)"
@@ -403,7 +427,7 @@ wait)
     [ -n "$hit" ] && break
     if [ $((i % 5)) -eq 0 ] && ! pane_alive "$block"; then
       echo "status: pane-gone"; echo "block: $block"
-      if [ -s "$dir/report.md" ]; then echo "--- report"; cat "$dir/report.md"; fi
+      if [ -s "$rpt" ]; then echo "--- report"; cat "$rpt"; fi
       exit 4
     fi
     if [ "$(count)" -eq 0 ] && [ $(( $(date +%s) - spawned )) -ge "$start_timeout" ]; then
@@ -418,8 +442,8 @@ wait)
   echo "${hit%% *}" > "$dir/seen"
   case "${hit##* }" in
     stop)
-      if [ -s "$dir/report.md" ]; then
-        echo "status: report"; echo "block: $block"; echo "---"; cat "$dir/report.md"
+      if [ -s "$rpt" ]; then
+        echo "status: report"; echo "block: $block"; echo "---"; cat "$rpt"
       else
         echo "status: stopped-without-report"; echo "block: $block"; echo "--- last lines of the pane"
         tail_pane "$block"; exit 2
@@ -429,7 +453,7 @@ wait)
       tail_pane "$block"; exit 2;;
     end)
       echo "status: session-ended"; echo "block: $block"
-      if [ -s "$dir/report.md" ]; then echo "--- report"; cat "$dir/report.md"; fi
+      if [ -s "$rpt" ]; then echo "--- report"; cat "$rpt"; fi
       exit 4;;
   esac
   ;;
@@ -440,7 +464,8 @@ answer)
   dir="$root/$task"; block="$(cat "$dir/block" 2>/dev/null || true)"
   pane_alive "$block" || die "pane is gone: ${block:-none}"
   # the next stop must bring a new report.md; an old one must not pass for it
-  [ -f "$dir/report.md" ] && mv -f "$dir/report.md" "$dir/report.prev.md"
+  rpt="$(report_of "$dir")"
+  [ -f "$rpt" ] && mv -f "$rpt" "$dir/report.prev.md"
   rex send -b "$block" "$*"
   sleep 0.3
   rex send-key -b "$block" enter
@@ -464,7 +489,8 @@ status)
   echo "block:  ${block:-none}"
   echo "state:  $(state_of "$dir")"
   echo "turns:  $(grep -c ' stop$' "$dir/events" 2>/dev/null || echo 0)"
-  echo "report: $( [ -s "$dir/report.md" ] && echo "$dir/report.md" || echo none )"
+  rpt="$(report_of "$dir")"
+  echo "report: $( [ -s "$rpt" ] && echo "$rpt" || echo none )"
   ;;
 
 list)
